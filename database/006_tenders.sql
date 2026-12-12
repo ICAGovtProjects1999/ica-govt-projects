@@ -20,6 +20,7 @@ create table public.tenders (
   project_value  numeric(16,2) check (project_value is null or project_value >= 0),
   emd_amount     numeric(14,2) check (emd_amount is null or emd_amount >= 0),
   tender_fee     numeric(14,2) check (tender_fee is null or tender_fee >= 0),
+  pbg_percent    numeric(5,2)  check (pbg_percent is null or (pbg_percent >= 0 and pbg_percent <= 100)),
   pbg_amount     numeric(14,2) check (pbg_amount is null or pbg_amount >= 0),
   payment_mode   text,                          -- mode of payment for fee / EMD
   submission_mode text check (submission_mode in ('online','offline')),
@@ -53,6 +54,9 @@ create table public.tender_payment_requests (
   amount       numeric(14,2) not null check (amount > 0),
   needed_by    date,
   instrument   text,                            -- online, DD, bank guarantee, etc.
+  payee_name   text,                            -- DD / BG payable to
+  payee_department text,                        -- department the payment is for
+  payment_link text,                            -- link for an online payment
   request_note text,
   status       text not null default 'requested' check (status in ('requested','entered','paid','not_required')),
   entry_ref    text,                            -- Accounts' entry / voucher number
@@ -122,7 +126,7 @@ create policy tenders_read on public.tenders
 
 create policy tenders_insert on public.tenders
   for insert to authenticated
-  with check (app.has_any_role(array['HO_ADMIN','BD']) and status = 'identified');
+  with check (app.has_role('BD') and status = 'identified');
 
 -- Row-level: who may touch the row. Column-level rules are in tenders_guard below.
 create policy tenders_update on public.tenders
@@ -157,10 +161,13 @@ create policy tdoc_insert on public.tender_documents
 
 -- ------------------------------------------------------------------ guards
 -- Tender columns and status moves:
---  * BD / HO Admin edit the tender details; an AVP changes only the decision and status.
---  * go / no_go: AVP or HO Admin. submitted: AVP or HO Admin, and no fee / EMD / PBG request
---    may still be open. won / lost: BD, AVP or HO Admin. cancelled: BD, AVP or HO Admin.
---  * A finished tender (no_go, won, lost, cancelled) is read-only except for HO Admin.
+--  * Only the BD team fills and edits the tender details (HO Admin and the AVP do not).
+--    HO Admin and the AVP change only the decision, status and outcome columns.
+--  * go / no_go: AVP or HO Admin, and the decision can be changed any time until the bid is
+--    submitted. A change to no_go is refused once Accounts or the Payment team have acted on a
+--    fee / EMD / PBG request. submitted: AVP or HO Admin, and no request may still be open.
+--    won / lost: BD, AVP or HO Admin. cancelled: BD, AVP or HO Admin.
+--  * A won, lost or cancelled tender is read-only except for HO Admin's status correction.
 create or replace function app.tenders_guard()
 returns trigger
 language plpgsql
@@ -173,21 +180,28 @@ declare
   v_avp   boolean := app.has_role('ZONE_COMMANDER');
   v_decision_cols text[] := array['status','decision_note','decided_by','decided_at','submitted_at','outcome_note','assigned_to','updated_at'];
 begin
-  if old.status in ('no_go','won','lost','cancelled') and not v_admin then
+  if old.status in ('won','lost','cancelled') and not v_admin then
     raise exception 'Tender is closed (%), only HO Admin can change it', old.status;
   end if;
 
-  -- An AVP who is not also BD or Admin may change only the decision columns.
-  if v_avp and not (v_admin or v_bd) then
+  -- Only BD edits the tender details.
+  if not v_bd then
     if (to_jsonb(new) - v_decision_cols) is distinct from (to_jsonb(old) - v_decision_cols) then
-      raise exception 'AVP can change only the decision, status and outcome of a tender';
+      raise exception 'Only the BD team edits tender details';
     end if;
   end if;
 
   if new.status is distinct from old.status then
     if new.status in ('go','no_go') then
-      if old.status <> 'identified' and not v_admin then raise exception 'Decision already taken'; end if;
+      if old.status not in ('identified','go','no_go') then
+        raise exception 'The decision cannot be changed after the bid is submitted';
+      end if;
       if not (v_admin or v_avp) then raise exception 'Only the AVP takes the go / no-bid decision'; end if;
+      if new.status = 'no_go' and exists (
+           select 1 from public.tender_payment_requests r
+           where r.tender_id = new.id and r.status in ('entered','paid')) then
+        raise exception 'Accounts or the Payment team has already acted on a request, so this tender cannot be changed to no bid';
+      end if;
       new.decided_by := auth.uid();
       new.decided_at := now();
     elsif new.status = 'submitted' then
@@ -205,6 +219,9 @@ begin
     else
       if not v_admin then raise exception 'Invalid status change'; end if;
     end if;
+  elsif new.decision_note is distinct from old.decision_note and old.status in ('go','no_go') then
+    new.decided_by := auth.uid();
+    new.decided_at := now();
   end if;
   return new;
 end;

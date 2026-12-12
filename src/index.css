@@ -57,3 +57,5 @@ tr.clickable:hover { background: #f5f7fa; }
 @media (max-width: 720px) { .grid2 { grid-template-columns: 1fr; } .facts { grid-template-columns: 1fr; } }
 .demo-bar { background: #fff4e5; border-bottom: 1px solid #f5c26b; padding: 6px 24px; font-size: 0.85rem; }
 .badge.entered { background: #fef0c7; }
+label.check { display: flex; gap: 8px; align-items: center; }
+label.check input { width: auto; margin: 0; }

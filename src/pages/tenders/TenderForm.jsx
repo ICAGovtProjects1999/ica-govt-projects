@@ -4,10 +4,10 @@ import { db } from '../../lib/supabase'
 
 const EMPTY = {
   tender_ref: '', title: '', department: '', state_id: '', scheme_id: '', published_date: '', last_date: '', extended_date: '',
-  submission_time: '', project_value: '', emd_amount: '', tender_fee: '', pbg_amount: '', payment_mode: '', submission_mode: '',
+  submission_time: '', project_value: '', emd_amount: '', tender_fee: '', pbg_percent: '', pbg_amount: '', payment_mode: '', submission_mode: '',
   payment_terms: '', corrigendum: '', source_url: '', notes: '', assigned_to: '',
 }
-const NUMBERS = ['project_value', 'emd_amount', 'tender_fee', 'pbg_amount']
+const NUMBERS = ['project_value', 'emd_amount', 'tender_fee', 'pbg_percent', 'pbg_amount']
 
 function clean(form) {
   const out = {}
@@ -57,6 +57,27 @@ export default function TenderForm() {
   if (!db) return <p className="notice">Connect Supabase to enter tenders.</p>
 
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }))
+
+  // PBG can be given as a percentage, an amount, or both: each fills the other when the project value is known.
+  const round = (n, d) => String(Math.round(n * 10 ** d) / 10 ** d)
+  const setPbgPercent = (e) => {
+    const percent = e.target.value
+    setForm((f) => {
+      const value = Number(f.project_value)
+      const next = { ...f, pbg_percent: percent }
+      if (percent !== '' && value > 0) next.pbg_amount = round((value * Number(percent)) / 100, 0)
+      return next
+    })
+  }
+  const setPbgAmount = (e) => {
+    const amount = e.target.value
+    setForm((f) => {
+      const value = Number(f.project_value)
+      const next = { ...f, pbg_amount: amount }
+      if (amount !== '' && value > 0) next.pbg_percent = round((Number(amount) / value) * 100, 2)
+      return next
+    })
+  }
   const field = (key, label, props = {}) => (
     <label>
       {label}
@@ -116,7 +137,14 @@ export default function TenderForm() {
         {field('project_value', 'Project value (Rs)', { type: 'number', min: 0, step: 'any' })}
         {field('emd_amount', 'EMD (Rs)', { type: 'number', min: 0, step: 'any' })}
         {field('tender_fee', 'Tender fee (Rs)', { type: 'number', min: 0, step: 'any' })}
-        {field('pbg_amount', 'PBG (Rs)', { type: 'number', min: 0, step: 'any' })}
+        <label>
+          PBG (%)
+          <input type="number" min="0" max="100" step="any" value={form.pbg_percent} onChange={setPbgPercent} />
+        </label>
+        <label>
+          PBG amount (Rs)
+          <input type="number" min="0" step="any" value={form.pbg_amount} onChange={setPbgAmount} />
+        </label>
         {field('payment_mode', 'Mode of payment (fee / EMD)', { placeholder: 'e.g. Online, DD, BG' })}
         <label>
           Submission mode

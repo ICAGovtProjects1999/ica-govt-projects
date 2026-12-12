@@ -19,6 +19,8 @@ export const REQUEST_STATUS = {
 
 export const REQUEST_KIND = { tender_fee: 'Tender fee', emd: 'EMD', pbg: 'PBG' }
 
+export const INSTRUMENTS = ['Online payment', 'Demand draft (DD)', 'Bank guarantee', 'NEFT / RTGS', 'Other']
+
 export const DOC_TYPES = {
   tender_notice: 'Tender notice',
   corrigendum: 'Corrigendum',
@@ -49,8 +51,9 @@ export function tenderPermissions(roles) {
   const bd = has('BD')
   const avp = has('ZONE_COMMANDER')
   return {
-    create: admin || bd,
-    edit: admin || bd,
+    // Only the BD team fills in tender details.
+    create: bd,
+    edit: bd,
     decide: admin || avp,
     submit: admin || avp,
     outcome: admin || bd || avp,

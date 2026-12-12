@@ -36,7 +36,7 @@ const stateId = (code) => `st-${code}`
 const tender = (n, extra) => ({
   id: `t-${n}`, tender_ref: '', title: '', department: '', state_id: null, scheme_id: 'sc-PMV', published_date: iso(-20),
   last_date: iso(10), extended_date: null, submission_time: '3:00 PM', project_value: null, emd_amount: null, tender_fee: null,
-  pbg_amount: null, payment_mode: 'Online', submission_mode: 'online', payment_terms: null, corrigendum: null, source_url: null,
+  pbg_percent: null, pbg_amount: null, payment_mode: 'Online', submission_mode: 'online', payment_terms: null, corrigendum: null, source_url: null,
   notes: null, assigned_to: null, status: 'identified', decision_note: null, decided_by: null, decided_at: null, submitted_at: null,
   outcome_note: null, entered_by: 'demo-bd', created_at: new Date().toISOString(), updated_at: new Date().toISOString(), ...extra,
 })
@@ -71,9 +71,9 @@ const tables = {
     tender(5, { tender_ref: 'WBSCVT/2026/31', title: 'West Bengal weaver training', department: 'WB State Council for Vocational Training', state_id: stateId('WB'), status: 'won', last_date: iso(-40), project_value: 21000000, decided_by: 'avp-3', decided_at: new Date().toISOString(), submitted_at: new Date().toISOString() }),
   ],
   tender_payment_requests: [
-    { id: 'r-1', tender_id: 't-2', kind: 'emd', amount: 640000, needed_by: iso(4), instrument: 'Bank guarantee', request_note: 'Please arrange before the weekend', status: 'requested', entry_ref: null, entered_on: null, paid_on: null, reference_no: null, proof_path: null, account_note: null, requested_by: 'avp-1', created_at: new Date().toISOString() },
-    { id: 'r-2', tender_id: 't-2', kind: 'tender_fee', amount: 5900, needed_by: iso(4), instrument: 'Online', request_note: null, status: 'paid', entry_ref: 'ACC/2026/0412', entered_on: iso(-2), account_note: null, paid_on: iso(-1), reference_no: 'UTR2026120100123', proof_path: 'demo/fee-proof.pdf', requested_by: 'avp-1', created_at: new Date().toISOString() },
-    { id: 'r-3', tender_id: 't-2', kind: 'pbg', amount: 300000, needed_by: iso(5), instrument: 'Bank guarantee', request_note: null, status: 'entered', entry_ref: 'ACC/2026/0419', entered_on: iso(0), account_note: 'Approved by Finance, please release', paid_on: null, reference_no: null, proof_path: null, requested_by: 'avp-1', created_at: new Date().toISOString() },
+    { id: 'r-1', tender_id: 't-2', kind: 'emd', amount: 640000, needed_by: iso(4), instrument: 'Demand draft (DD)', payee_name: 'Commissioner, KSDC', payee_department: 'Karnataka Skill Development Corporation', payment_link: null, request_note: 'Please arrange before the weekend', status: 'requested', entry_ref: null, entered_on: null, paid_on: null, reference_no: null, proof_path: null, account_note: null, requested_by: 'avp-1', created_at: new Date().toISOString() },
+    { id: 'r-2', tender_id: 't-2', kind: 'tender_fee', amount: 5900, needed_by: iso(4), instrument: 'Online payment', payee_name: null, payee_department: 'Karnataka Skill Development Corporation', payment_link: 'https://eproc.karnataka.gov.in/pay', request_note: null, status: 'paid', entry_ref: 'ACC/2026/0412', entered_on: iso(-2), account_note: null, paid_on: iso(-1), reference_no: 'UTR2026120100123', proof_path: 'demo/fee-proof.pdf', requested_by: 'avp-1', created_at: new Date().toISOString() },
+    { id: 'r-3', tender_id: 't-2', kind: 'pbg', amount: 300000, needed_by: iso(5), instrument: 'Bank guarantee', payee_name: 'KSDC', payee_department: 'Karnataka Skill Development Corporation', payment_link: null, request_note: null, status: 'entered', entry_ref: 'ACC/2026/0419', entered_on: iso(0), account_note: 'Approved by Finance, please release', paid_on: null, reference_no: null, proof_path: null, requested_by: 'avp-1', created_at: new Date().toISOString() },
   ],
   tender_documents: [
     { id: 'd-1', tender_id: 't-2', doc_type: 'tender_notice', file_name: 'KSDC tender notice.pdf', storage_path: 'demo/notice.pdf', uploaded_by: 'demo-bd', uploaded_at: new Date().toISOString() },
@@ -129,11 +129,14 @@ function visibleRows(table) {
 const fail = (message, code) => ({ data: null, error: { message, code } })
 
 function guardTenderUpdate(row, patch) {
-  if (['no_go', 'won', 'lost', 'cancelled'].includes(row.status) && !isAdmin()) return `Tender is closed (${row.status}), only HO Admin can change it`
+  if (['won', 'lost', 'cancelled'].includes(row.status) && !isAdmin()) return `Tender is closed (${row.status}), only HO Admin can change it`
+  const decisionCols = ['status', 'decision_note', 'decided_by', 'decided_at', 'submitted_at', 'outcome_note', 'assigned_to', 'updated_at']
+  if (!has('BD') && Object.keys(patch).some((k) => !decisionCols.includes(k) && patch[k] !== row[k])) return 'Only the BD team edits tender details'
   if (patch.status && patch.status !== row.status) {
     if (['go', 'no_go'].includes(patch.status)) {
+      if (!['identified', 'go', 'no_go'].includes(row.status)) return 'The decision cannot be changed after the bid is submitted'
       if (!isAvp()) return 'Only the AVP takes the go / no-bid decision'
-      if (row.status !== 'identified' && !isAdmin()) return 'Decision already taken'
+      if (patch.status === 'no_go' && tables.tender_payment_requests.some((r) => r.tender_id === row.id && ['entered', 'paid'].includes(r.status))) return 'Accounts or the Payment team has already acted on a request, so this tender cannot be changed to no bid'
     } else if (patch.status === 'submitted') {
       if (row.status !== 'go') return 'Only a tender marked go can be submitted'
       if (!isAvp()) return 'Only the AVP submits the bid'
@@ -144,8 +147,6 @@ function guardTenderUpdate(row, patch) {
     } else if (patch.status === 'cancelled') {
       if (!(isAvp() || has('BD'))) return 'Not allowed'
     }
-  } else if (!(isAdmin() || has('BD'))) {
-    return 'AVP can change only the decision, status and outcome of a tender'
   }
   return null
 }
@@ -177,20 +178,24 @@ class Query {
     let rows
 
     if (this.op === 'insert') {
-      const row = { ...this.payload }
-      if (t === 'tenders') {
-        if (!(isAdmin() || has('BD'))) return fail('new row violates row-level security policy for table "tenders"')
-        if (tables.tenders.some((x) => x.tender_ref === row.tender_ref && x.department === row.department)) return fail('duplicate key value violates unique constraint "tender_ref_unique"', '23505')
-        Object.assign(row, tender(0, row), { id: newId('t') })
-      } else if (t === 'tender_payment_requests') {
-        if (!isAvp()) return fail('new row violates row-level security policy for table "tender_payment_requests"')
-        if (tables.tender_payment_requests.some((x) => x.tender_id === row.tender_id && x.kind === row.kind)) return fail('duplicate key value violates unique constraint "one_request_per_kind"', '23505')
-        Object.assign(row, { id: newId('r'), status: 'requested', requested_by: demoRole, created_at: new Date().toISOString() })
-      } else if (t === 'tender_documents') {
-        Object.assign(row, { id: newId('d'), uploaded_by: demoRole, uploaded_at: new Date().toISOString() })
-      } else row.id = row.id ?? newId(t)
-      tables[t].push(row)
-      rows = [row]
+      const added = []
+      for (const item of Array.isArray(this.payload) ? this.payload : [this.payload]) {
+        const row = { ...item }
+        if (t === 'tenders') {
+          if (!has('BD')) return fail('new row violates row-level security policy for table "tenders"')
+          if (tables.tenders.some((x) => x.tender_ref === row.tender_ref && x.department === row.department)) return fail('duplicate key value violates unique constraint "tender_ref_unique"', '23505')
+          Object.assign(row, tender(0, row), { id: newId('t') })
+        } else if (t === 'tender_payment_requests') {
+          if (!isAvp()) return fail('new row violates row-level security policy for table "tender_payment_requests"')
+          if (tables.tender_payment_requests.some((x) => x.tender_id === row.tender_id && x.kind === row.kind)) return fail('duplicate key value violates unique constraint "one_request_per_kind"', '23505')
+          Object.assign(row, { id: newId('r'), status: 'requested', requested_by: demoRole, created_at: new Date().toISOString() })
+        } else if (t === 'tender_documents') {
+          Object.assign(row, { id: newId('d'), uploaded_by: demoRole, uploaded_at: new Date().toISOString() })
+        } else row.id = row.id ?? newId(t)
+        tables[t].push(row)
+        added.push(row)
+      }
+      rows = added
     } else if (this.op === 'update') {
       rows = visibleRows(t).filter(match)
       for (const row of rows) {
@@ -198,7 +203,7 @@ class Query {
         if (t === 'tenders') {
           if (!(isAdmin() || has('BD') || isAvp())) return fail('Not allowed')
           problem = guardTenderUpdate(row, this.payload)
-          if (!problem && this.payload.status && this.payload.status !== row.status) {
+          if (!problem && this.payload.status && (this.payload.status !== row.status || this.payload.decision_note !== undefined)) {
             if (['go', 'no_go'].includes(this.payload.status)) Object.assign(this.payload, { decided_by: demoRole, decided_at: new Date().toISOString() })
             if (this.payload.status === 'submitted') this.payload.submitted_at = new Date().toISOString()
           }

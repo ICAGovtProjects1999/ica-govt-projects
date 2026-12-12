@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../../auth/context'
 import { formatDate, formatMoney } from '../../lib/format'
 import { db } from '../../lib/supabase'
-import { DOC_TYPES, REQUEST_KIND, REQUEST_STATUS, TENDER_STATUS, deadlineFlag, tenderPermissions } from '../../lib/tenders'
+import { DOC_TYPES, INSTRUMENTS, REQUEST_KIND, REQUEST_STATUS, TENDER_STATUS, deadlineFlag, tenderPermissions } from '../../lib/tenders'
 
 const BUCKET = 'tender-docs'
 
@@ -33,7 +33,7 @@ function Facts({ t }) {
     ['Project value', formatMoney(t.project_value)],
     ['EMD', formatMoney(t.emd_amount)],
     ['Tender fee', formatMoney(t.tender_fee)],
-    ['PBG', formatMoney(t.pbg_amount)],
+    ['PBG', t.pbg_percent !== null && t.pbg_percent !== undefined ? `${formatMoney(t.pbg_amount)} (${t.pbg_percent}%)` : formatMoney(t.pbg_amount)],
     ['Mode of payment', t.payment_mode ?? '-'],
     ['Submission mode', t.submission_mode ?? '-'],
     ['Payment terms', t.payment_terms ?? '-'],
@@ -50,27 +50,40 @@ function Facts({ t }) {
 
 function RequestForm({ tender, existing, onDone }) {
   const available = Object.keys(REQUEST_KIND).filter((k) => !existing.some((r) => r.kind === k))
-  const [kind, setKind] = useState(available[0] ?? '')
   const defaults = { tender_fee: tender.tender_fee, emd: tender.emd_amount, pbg: tender.pbg_amount }
-  const [amount, setAmount] = useState(defaults[available[0]] ?? '')
-  const [neededBy, setNeededBy] = useState('')
-  const [instrument, setInstrument] = useState('')
-  const [note, setNote] = useState('')
+  const blank = (k) => ({
+    on: false, amount: defaults[k] ?? '', instrument: INSTRUMENTS[0], payee_name: '', payee_department: tender.department ?? '',
+    payment_link: '', needed_by: '', note: '',
+  })
+  const [rows, setRows] = useState(() => Object.fromEntries(available.map((k) => [k, blank(k)])))
   const [error, setError] = useState(null)
+  const [busy, setBusy] = useState(false)
 
   if (available.length === 0) return null
+  const chosen = available.filter((k) => rows[k].on)
+  const edit = (k, key) => (e) => setRows((r) => ({ ...r, [k]: { ...r[k], [key]: e.target.type === 'checkbox' ? e.target.checked : e.target.value } }))
 
   async function submit(e) {
     e.preventDefault()
     setError(null)
-    const { error: err } = await db.from('tender_payment_requests').insert({
-      tender_id: tender.id,
-      kind,
-      amount: Number(amount),
-      needed_by: neededBy || null,
-      instrument: instrument || null,
-      request_note: note || null,
+    if (chosen.length === 0) { setError('Tick at least one of tender fee, EMD or PBG'); return }
+    setBusy(true)
+    const payload = chosen.map((k) => {
+      const r = rows[k]
+      return {
+        tender_id: tender.id,
+        kind: k,
+        amount: Number(r.amount),
+        needed_by: r.needed_by || null,
+        instrument: r.instrument || null,
+        payee_name: r.payee_name || null,
+        payee_department: r.payee_department || null,
+        payment_link: r.payment_link || null,
+        request_note: r.note || null,
+      }
     })
+    const { error: err } = await db.from('tender_payment_requests').insert(payload)
+    setBusy(false)
     if (err) setError(err.message)
     else onDone()
   }
@@ -78,20 +91,39 @@ function RequestForm({ tender, existing, onDone }) {
   return (
     <form onSubmit={submit} className="card">
       <h3>Request from Accounts</h3>
+      <p className="muted">Tick everything needed now. Accounts and the Payment team work on each item separately and in parallel.</p>
       {error && <p className="error">{error}</p>}
-      <div className="grid2">
-        <label>
-          For
-          <select value={kind} onChange={(e) => { setKind(e.target.value); setAmount(defaults[e.target.value] ?? '') }}>
-            {available.map((k) => <option key={k} value={k}>{REQUEST_KIND[k]}</option>)}
-          </select>
-        </label>
-        <label>Amount (Rs)<input type="number" min="1" step="any" required value={amount} onChange={(e) => setAmount(e.target.value)} /></label>
-        <label>Needed by<input type="date" value={neededBy} onChange={(e) => setNeededBy(e.target.value)} /></label>
-        <label>Instrument<input placeholder="Online, DD, bank guarantee" value={instrument} onChange={(e) => setInstrument(e.target.value)} /></label>
-      </div>
-      <label>Note for Accounts<textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></label>
-      <button type="submit">Send request</button>
+      {available.map((k) => {
+        const r = rows[k]
+        return (
+          <div key={k} className="card">
+            <label className="check">
+              <input type="checkbox" checked={r.on} onChange={edit(k, 'on')} /> {REQUEST_KIND[k]}
+            </label>
+            {r.on && (
+              <>
+                <div className="grid2">
+                  <label>Amount (Rs)<input type="number" min="1" step="any" required value={r.amount} onChange={edit(k, 'amount')} /></label>
+                  <label>
+                    Mode of payment
+                    <select value={r.instrument} onChange={edit(k, 'instrument')}>
+                      {INSTRUMENTS.map((i) => <option key={i} value={i}>{i}</option>)}
+                    </select>
+                  </label>
+                  <label>DD / BG payable to<input placeholder="Name on the demand draft or guarantee" value={r.payee_name} onChange={edit(k, 'payee_name')} /></label>
+                  <label>Department name<input value={r.payee_department} onChange={edit(k, 'payee_department')} /></label>
+                  <label>Link for online payment<input type="url" placeholder="https://" value={r.payment_link} onChange={edit(k, 'payment_link')} /></label>
+                  <label>Needed by<input type="date" value={r.needed_by} onChange={edit(k, 'needed_by')} /></label>
+                </div>
+                <label>Note for Accounts<textarea rows={2} value={r.note} onChange={edit(k, 'note')} /></label>
+              </>
+            )}
+          </div>
+        )
+      })}
+      <button type="submit" disabled={busy || chosen.length === 0}>
+        {busy ? 'Sending...' : `Send ${chosen.length || ''} request${chosen.length === 1 ? '' : 's'}`}
+      </button>
     </form>
   )
 }
@@ -153,7 +185,12 @@ function PaymentRow({ request, canEnter, canPay, onChange }) {
       <td>{REQUEST_KIND[request.kind]}</td>
       <td>{formatMoney(request.amount)}</td>
       <td>{formatDate(request.needed_by)}</td>
-      <td>{request.instrument ?? '-'}</td>
+      <td>
+        {request.instrument ?? '-'}
+        {request.payee_name && <div className="muted">Payable to: {request.payee_name}</div>}
+        {request.payee_department && <div className="muted">Dept: {request.payee_department}</div>}
+        {request.payment_link && <div><a href={request.payment_link} target="_blank" rel="noreferrer">Payment link</a></div>}
+      </td>
       <td><span className={`badge ${request.status}`}>{REQUEST_STATUS[request.status]}</span></td>
       <td>
         {error && <p className="error">{error}</p>}
@@ -328,13 +365,15 @@ export default function TenderDetail() {
         </div>
       )}
 
-      {perms.decide && tender.status === 'identified' && (
+      {perms.decide && ['identified', 'go', 'no_go'].includes(tender.status) && (
         <div className="card">
-          <h2>Go / no-bid decision</h2>
+          <h2>{tender.status === 'identified' ? 'Go / no-bid decision' : 'Change the decision'}</h2>
+          {tender.status !== 'identified' && <p className="muted">The decision can be changed until the bid is submitted. A tender cannot go back to no bid once Accounts or the Payment team have acted on a request.</p>}
           <label>Reason<textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></label>
           <div className="actions">
-            <button type="button" onClick={() => move('go', { decision_note: note || null })}>Go - prepare the bid</button>
-            <button type="button" className="danger" onClick={() => move('no_go', { decision_note: note || null })}>No bid</button>
+            {tender.status !== 'go' && <button type="button" onClick={() => move('go', { decision_note: note || tender.decision_note })}>Go - prepare the bid</button>}
+            {tender.status !== 'no_go' && <button type="button" className="danger" onClick={() => move('no_go', { decision_note: note || tender.decision_note })}>No bid</button>}
+            {tender.status !== 'identified' && note && <button type="button" className="secondary" onClick={() => move(tender.status, { decision_note: note })}>Update the reason only</button>}
           </div>
         </div>
       )}
@@ -344,7 +383,7 @@ export default function TenderDetail() {
           <h2>Tender fee, EMD and PBG</h2>
           {requests.length === 0 ? <p className="muted">No requests yet.</p> : (
             <table>
-              <thead><tr><th>For</th><th>Amount</th><th>Needed by</th><th>Instrument</th><th>Status</th><th>Progress</th></tr></thead>
+              <thead><tr><th>For</th><th>Amount</th><th>Needed by</th><th>Mode and payee</th><th>Status</th><th>Progress</th></tr></thead>
               <tbody>
                 {requests.map((r) => <PaymentRow key={r.id} request={r} canEnter={perms.recordEntry} canPay={perms.recordPayment} onChange={load} />)}
               </tbody>
