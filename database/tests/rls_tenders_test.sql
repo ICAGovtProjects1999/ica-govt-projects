@@ -1,0 +1,90 @@
+\set ON_ERROR_STOP off
+-- Run after 001-006 on a scratch database (see README). Users: bd, avp (zone 1), avp2 (zone 2), acc, admin, mgmt, audit.
+insert into auth.users(id,email) values
+ ('00000000-0000-0000-0000-0000000000b1','bd@x'),('00000000-0000-0000-0000-0000000000b2','avp@x'),
+ ('00000000-0000-0000-0000-0000000000b3','avp2@x'),('00000000-0000-0000-0000-0000000000b4','acc@x'),
+ ('00000000-0000-0000-0000-0000000000b5','admin@x'),('00000000-0000-0000-0000-0000000000b6','mgmt@x'),
+ ('00000000-0000-0000-0000-0000000000b7','audit@x');
+insert into zones(id,code,name) values ('11111111-1111-1111-1111-111111111111','Z1','Zone 1'),('22222222-2222-2222-2222-222222222222','Z2','Zone 2') on conflict do nothing;
+update states set zone_id='11111111-1111-1111-1111-111111111111' where code='KA';
+update states set zone_id='22222222-2222-2222-2222-222222222222' where code='GJ';
+insert into user_scopes(user_id,role_code,scope_type,scope_id) values
+ ('00000000-0000-0000-0000-0000000000b1','BD','global',null),
+ ('00000000-0000-0000-0000-0000000000b2','ZONE_COMMANDER','zone','11111111-1111-1111-1111-111111111111'),
+ ('00000000-0000-0000-0000-0000000000b3','ZONE_COMMANDER','zone','22222222-2222-2222-2222-222222222222'),
+ ('00000000-0000-0000-0000-0000000000b4','ACCOUNTS','global',null),
+ ('00000000-0000-0000-0000-0000000000b5','HO_ADMIN','global',null),
+ ('00000000-0000-0000-0000-0000000000b6','MANAGEMENT','global',null),
+ ('00000000-0000-0000-0000-0000000000b7','AUDIT','global',null);
+create function pg_temp.as_user(u text) returns void language plpgsql as $$ begin perform set_config('request.jwt.claim.sub', u, false); end $$;
+set role authenticated;
+
+\echo '--- BD enters 3 tenders: KA, GJ, pan-India (expect ok)'
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000b1');
+insert into tenders(tender_ref,title,department,state_id) values
+ ('T1','KA tender','KSDC',(select id from states where code='KA')),
+ ('T2','GJ tender','GSDM',(select id from states where code='GJ')),
+ ('T3','Pan India','NSDC',null);
+\echo '--- duplicate tender ref in same dept (expect error)'
+insert into tenders(tender_ref,title,department) values ('T1','dup','KSDC');
+\echo '--- BD cannot insert as won (expect error)'
+insert into tenders(tender_ref,title,department,status) values ('T9','x','D','won');
+
+\echo '--- visibility (expect bd 3, avp 2 (KA + pan-India), avp2 2 (GJ + pan-India), acc 3, mgmt 3, audit 0)'
+select 'bd', count(*) from tenders;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000b2'); select 'avp', count(*) from tenders;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000b3'); select 'avp2', count(*) from tenders;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000b4'); select 'acc', count(*) from tenders;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000b6'); select 'mgmt', count(*) from tenders;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000b7'); select 'audit', count(*) from tenders;
+
+\echo '--- BD cannot take the decision (expect error)'
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000b1');
+update tenders set status='go' where tender_ref='T1';
+\echo '--- Accounts cannot update tenders (expect 0 rows)'
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000b4');
+update tenders set title='hack' where tender_ref='T1';
+\echo '--- AVP2 cannot decide a KA tender (expect 0 rows)'
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000b3');
+update tenders set status='go' where tender_ref='T1';
+\echo '--- AVP cannot edit tender details (expect error)'
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000b2');
+update tenders set title='changed', status='go' where tender_ref='T1';
+\echo '--- AVP decides go (expect ok, decided_by set)'
+update tenders set status='go', decision_note='good fit' where tender_ref='T1';
+select 'T1', status, decided_by is not null as has_decider from tenders where tender_ref='T1';
+\echo '--- AVP raises EMD and fee requests (expect ok)'
+insert into tender_payment_requests(tender_id,kind,amount) select id,'emd',50000 from tenders where tender_ref='T1';
+insert into tender_payment_requests(tender_id,kind,amount) select id,'tender_fee',1000 from tenders where tender_ref='T1';
+\echo '--- AVP cannot mark a request paid (expect 0 rows)'
+update tender_payment_requests set status='paid' where kind='emd';
+\echo '--- Submit blocked while requests open (expect error)'
+update tenders set status='submitted' where tender_ref='T1';
+\echo '--- Accounts paid without proof (expect error)'
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000b4');
+update tender_payment_requests set status='paid', paid_on=current_date where kind='emd';
+\echo '--- Accounts changes amount (expect error)'
+update tender_payment_requests set amount=1 where kind='emd';
+\echo '--- Accounts marks both paid with proof (expect ok)'
+update tender_payment_requests set status='paid', paid_on=current_date, reference_no='UTR1', proof_path='x/proof.pdf' where kind='emd';
+update tender_payment_requests set status='not_required' where kind='tender_fee';
+select kind, status, recorded_by is not null as recorded from tender_payment_requests order by kind;
+\echo '--- AVP submits (expect ok), then BD records won'
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000b2');
+update tenders set status='submitted' where tender_ref='T1';
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000b1');
+update tenders set status='won' where tender_ref='T1';
+select 'T1', status, submitted_at is not null as submitted from tenders where tender_ref='T1';
+\echo '--- Won tender is locked for BD (expect error) and admin can fix'
+update tenders set title='late edit' where tender_ref='T1';
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000b5');
+update tenders set outcome_note='admin note' where tender_ref='T1';
+\echo '--- Mgmt cannot insert tenders or requests (expect error)'
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000b6');
+insert into tenders(tender_ref,title,department) values ('T8','m','D');
+\echo '--- list_avps: BD sees 2, mgmt sees 0'
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000b1'); select 'bd list', count(*) from public.list_avps();
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000b6'); select 'mgmt list', count(*) from public.list_avps();
+\echo '--- audit rows written for tenders (admin)'
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000b5');
+select table_name, count(*) from audit_log where table_name like 'tender%' group by 1 order by 1;

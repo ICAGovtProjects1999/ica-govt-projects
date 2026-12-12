@@ -1,0 +1,241 @@
+-- 006_tenders.sql
+-- Why: Phase 2 starts the lifecycle with stage 1-3 (tender identified, go/no-bid decision,
+-- bid submitted). The BD team enters tenders, the AVP (Zone Commander) takes the go / no-bid
+-- decision and submits the bid, the AVP requests tender fee / EMD / PBG from Accounts, and
+-- Accounts uploads the proof. A bid cannot be marked submitted while a request is still open.
+-- Design doc: section 3 (stages 1 to 3) and the tender fee / EMD / PBG request paragraph.
+
+-- ------------------------------------------------------------------ tenders
+create table public.tenders (
+  id             uuid primary key default gen_random_uuid(),
+  tender_ref     text not null,                 -- the tender ID on the portal
+  title          text not null,
+  department     text not null,
+  state_id       uuid references public.states(id),   -- null = pan-India / multi-state
+  scheme_id      uuid references public.schemes(id),
+  published_date date,
+  last_date      date,
+  extended_date  date,
+  submission_time text,
+  project_value  numeric(16,2) check (project_value is null or project_value >= 0),
+  emd_amount     numeric(14,2) check (emd_amount is null or emd_amount >= 0),
+  tender_fee     numeric(14,2) check (tender_fee is null or tender_fee >= 0),
+  pbg_amount     numeric(14,2) check (pbg_amount is null or pbg_amount >= 0),
+  payment_mode   text,                          -- mode of payment for fee / EMD
+  submission_mode text check (submission_mode in ('online','offline')),
+  payment_terms  text,
+  corrigendum    text,
+  source_url     text,
+  notes          text,
+  assigned_to    uuid references public.profiles(id),  -- the AVP who decides
+  status         text not null default 'identified'
+                 check (status in ('identified','go','no_go','submitted','won','lost','cancelled')),
+  decision_note  text,
+  decided_by     uuid references public.profiles(id),
+  decided_at     timestamptz,
+  submitted_at   timestamptz,
+  outcome_note   text,
+  entered_by     uuid not null default auth.uid() references public.profiles(id),
+  created_at     timestamptz not null default now(),
+  updated_at     timestamptz not null default now(),
+  constraint tender_ref_unique unique (tender_ref, department)
+);
+create index tenders_status_idx on public.tenders (status);
+create index tenders_state_idx  on public.tenders (state_id);
+create index tenders_last_date_idx on public.tenders (last_date);
+
+-- Tender fee / EMD / PBG requests raised by the AVP, fulfilled by Accounts.
+create table public.tender_payment_requests (
+  id           uuid primary key default gen_random_uuid(),
+  tender_id    uuid not null references public.tenders(id) on delete restrict,
+  kind         text not null check (kind in ('tender_fee','emd','pbg')),
+  amount       numeric(14,2) not null check (amount > 0),
+  needed_by    date,
+  instrument   text,                            -- online, DD, bank guarantee, etc.
+  request_note text,
+  status       text not null default 'requested' check (status in ('requested','paid','not_required')),
+  paid_on      date,
+  reference_no text,                            -- UTR / DD / BG number
+  proof_path   text,                            -- file in the tender-docs bucket
+  account_note text,
+  requested_by uuid not null default auth.uid() references public.profiles(id),
+  recorded_by  uuid references public.profiles(id),
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now(),
+  constraint one_request_per_kind unique (tender_id, kind)
+);
+
+create table public.tender_documents (
+  id           uuid primary key default gen_random_uuid(),
+  tender_id    uuid not null references public.tenders(id) on delete restrict,
+  doc_type     text not null check (doc_type in ('tender_notice','corrigendum','bid_document','other')),
+  file_name    text not null,
+  storage_path text not null,
+  uploaded_by  uuid not null default auth.uid() references public.profiles(id),
+  uploaded_at  timestamptz not null default now()
+);
+create index tender_documents_tender_idx on public.tender_documents (tender_id);
+
+alter table public.tenders enable row level security;
+alter table public.tender_payment_requests enable row level security;
+alter table public.tender_documents enable row level security;
+
+-- ------------------------------------------------------------- visibility
+-- BD, HO Admin, Accounts and Management see every tender. An AVP sees tenders assigned to
+-- them, tenders in the states of their zone, and pan-India tenders. Audit does not see tenders.
+create or replace function app.can_see_tender(p_tender uuid)
+returns boolean
+language sql stable security definer
+set search_path = public
+as $$
+  select app.has_any_role(array['HO_ADMIN','BD','ACCOUNTS','MANAGEMENT'])
+      or (app.has_role('ZONE_COMMANDER') and exists (
+            select 1 from public.tenders t
+            where t.id = p_tender
+              and (t.assigned_to = auth.uid() or t.state_id is null or app.in_state_scope(t.state_id))
+         ));
+$$;
+
+-- BD and HO Admin pick the AVP from this list (profiles are not readable by BD).
+create or replace function public.list_avps()
+returns table (id uuid, full_name text)
+language sql stable security definer
+set search_path = public
+as $$
+  select distinct p.id, p.full_name
+  from public.profiles p
+  join public.user_scopes us on us.user_id = p.id and us.role_code = 'ZONE_COMMANDER'
+  where p.is_active and app.has_any_role(array['HO_ADMIN','BD','ZONE_COMMANDER'])
+  order by p.full_name;
+$$;
+revoke all on function public.list_avps() from public;
+grant execute on function public.list_avps() to authenticated;
+
+-- ---------------------------------------------------------------- policies
+create policy tenders_read on public.tenders
+  for select to authenticated using (app.can_see_tender(id));
+
+create policy tenders_insert on public.tenders
+  for insert to authenticated
+  with check (app.has_any_role(array['HO_ADMIN','BD']) and status = 'identified');
+
+-- Row-level: who may touch the row. Column-level rules are in tenders_guard below.
+create policy tenders_update on public.tenders
+  for update to authenticated
+  using (app.has_any_role(array['HO_ADMIN','BD']) or (app.has_role('ZONE_COMMANDER') and app.can_see_tender(id)))
+  with check (app.has_any_role(array['HO_ADMIN','BD']) or (app.has_role('ZONE_COMMANDER') and app.can_see_tender(id)));
+
+create policy tpr_read on public.tender_payment_requests
+  for select to authenticated using (app.can_see_tender(tender_id));
+
+create policy tpr_insert on public.tender_payment_requests
+  for insert to authenticated
+  with check (
+    status = 'requested'
+    and (app.is_admin() or (app.has_role('ZONE_COMMANDER') and app.can_see_tender(tender_id)))
+  );
+
+create policy tpr_update on public.tender_payment_requests
+  for update to authenticated
+  using (app.has_any_role(array['HO_ADMIN','ACCOUNTS']))
+  with check (app.has_any_role(array['HO_ADMIN','ACCOUNTS']));
+
+create policy tdoc_read on public.tender_documents
+  for select to authenticated using (app.can_see_tender(tender_id));
+
+create policy tdoc_insert on public.tender_documents
+  for insert to authenticated
+  with check (
+    app.can_see_tender(tender_id)
+    and app.has_any_role(array['HO_ADMIN','BD','ZONE_COMMANDER','ACCOUNTS'])
+  );
+
+-- ------------------------------------------------------------------ guards
+-- Tender columns and status moves:
+--  * BD / HO Admin edit the tender details; an AVP changes only the decision and status.
+--  * go / no_go: AVP or HO Admin. submitted: AVP or HO Admin, and no fee / EMD / PBG request
+--    may still be open. won / lost: BD, AVP or HO Admin. cancelled: BD, AVP or HO Admin.
+--  * A finished tender (no_go, won, lost, cancelled) is read-only except for HO Admin.
+create or replace function app.tenders_guard()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_admin boolean := app.is_admin();
+  v_bd    boolean := app.has_role('BD');
+  v_avp   boolean := app.has_role('ZONE_COMMANDER');
+  v_decision_cols text[] := array['status','decision_note','decided_by','decided_at','submitted_at','outcome_note','assigned_to','updated_at'];
+begin
+  if old.status in ('no_go','won','lost','cancelled') and not v_admin then
+    raise exception 'Tender is closed (%), only HO Admin can change it', old.status;
+  end if;
+
+  -- An AVP who is not also BD or Admin may change only the decision columns.
+  if v_avp and not (v_admin or v_bd) then
+    if (to_jsonb(new) - v_decision_cols) is distinct from (to_jsonb(old) - v_decision_cols) then
+      raise exception 'AVP can change only the decision, status and outcome of a tender';
+    end if;
+  end if;
+
+  if new.status is distinct from old.status then
+    if new.status in ('go','no_go') then
+      if old.status <> 'identified' and not v_admin then raise exception 'Decision already taken'; end if;
+      if not (v_admin or v_avp) then raise exception 'Only the AVP takes the go / no-bid decision'; end if;
+      new.decided_by := auth.uid();
+      new.decided_at := now();
+    elsif new.status = 'submitted' then
+      if old.status <> 'go' then raise exception 'Only a tender marked go can be submitted'; end if;
+      if not (v_admin or v_avp) then raise exception 'Only the AVP submits the bid'; end if;
+      if exists (select 1 from public.tender_payment_requests r where r.tender_id = new.id and r.status = 'requested') then
+        raise exception 'Bid cannot be submitted while a tender fee, EMD or PBG request is still open';
+      end if;
+      new.submitted_at := now();
+    elsif new.status in ('won','lost') then
+      if old.status <> 'submitted' then raise exception 'Only a submitted bid can be won or lost'; end if;
+      if not (v_admin or v_bd or v_avp) then raise exception 'Not allowed'; end if;
+    elsif new.status = 'cancelled' then
+      if not (v_admin or v_bd or v_avp) then raise exception 'Not allowed'; end if;
+    else
+      if not v_admin then raise exception 'Invalid status change'; end if;
+    end if;
+  end if;
+  return new;
+end;
+$$;
+create trigger tenders_guard_trg before update on public.tenders
+  for each row execute function app.tenders_guard();
+
+-- Accounts must supply the proof before a request can be marked paid, and cannot change what was asked for.
+create or replace function app.tpr_guard()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if (new.tender_id, new.kind, new.amount, new.requested_by) is distinct from (old.tender_id, old.kind, old.amount, old.requested_by)
+     and not app.is_admin() then
+    raise exception 'Accounts cannot change what the AVP requested';
+  end if;
+  if new.status = 'paid' then
+    if new.paid_on is null or coalesce(new.reference_no,'') = '' or coalesce(new.proof_path,'') = '' then
+      raise exception 'Date paid, reference number and proof document are required';
+    end if;
+  end if;
+  if new.status <> old.status then
+    new.recorded_by := auth.uid();
+  end if;
+  return new;
+end;
+$$;
+create trigger tpr_guard_trg before update on public.tender_payment_requests
+  for each row execute function app.tpr_guard();
+
+create trigger tenders_touch before update on public.tenders for each row execute function app.touch_updated_at();
+create trigger tpr_touch     before update on public.tender_payment_requests for each row execute function app.touch_updated_at();
+
+create trigger audit_tenders                 after insert or update or delete on public.tenders                 for each row execute function app.audit_row();
+create trigger audit_tender_payment_requests after insert or update or delete on public.tender_payment_requests for each row execute function app.audit_row();
+create trigger audit_tender_documents        after insert or update or delete on public.tender_documents        for each row execute function app.audit_row();

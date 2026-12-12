@@ -9,6 +9,9 @@ import Dashboard from './pages/Dashboard'
 import Login from './pages/Login'
 import MasterData from './pages/MasterData'
 import Users from './pages/Users'
+import TenderDetail from './pages/tenders/TenderDetail'
+import TenderForm from './pages/tenders/TenderForm'
+import TenderList from './pages/tenders/TenderList'
 
 function NoAccess() {
   const { signOut, profile } = useAuth()
@@ -29,13 +32,17 @@ function Gate() {
   if (!signedIn) return <Login />
   if (!hasAccess) return <NoAccess />
 
-  const planned = MODULES.filter((m) => !['dashboard', 'masterdata', 'users'].includes(m.key))
+  const planned = MODULES.filter((m) => !['dashboard', 'masterdata', 'users', 'tenders'].includes(m.key))
   return (
     <Routes>
       <Route element={<Layout />}>
         <Route index element={<Dashboard />} />
         <Route path="master-data" element={<RequireModule module="masterdata"><MasterData /></RequireModule>} />
         <Route path="users" element={<RequireModule module="users"><Users /></RequireModule>} />
+        <Route path="tenders" element={<RequireModule module="tenders"><TenderList /></RequireModule>} />
+        <Route path="tenders/new" element={<RequireModule module="tenders"><TenderForm /></RequireModule>} />
+        <Route path="tenders/:id" element={<RequireModule module="tenders"><TenderDetail /></RequireModule>} />
+        <Route path="tenders/:id/edit" element={<RequireModule module="tenders"><TenderForm /></RequireModule>} />
         {planned.map((m) => (
           <Route key={m.key} path={m.path.slice(1)} element={<RequireModule module={m.key}><ComingSoon module={m.key} /></RequireModule>} />
         ))}

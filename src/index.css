@@ -33,3 +33,25 @@ th { background: #eef1f5; font-size: 0.85rem; }
 .tab { background: #fff; color: #1d4ed8; }
 .tab.active { background: #1d4ed8; color: #fff; }
 @media (max-width: 720px) { .shell { grid-template-columns: 1fr; } .sidebar { display: flex; overflow-x: auto; padding: 0; } .brand { display: none; } .nav { white-space: nowrap; } }
+.row-between { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.toolbar { display: flex; gap: 8px; margin: 12px 0; flex-wrap: wrap; align-items: center; }
+.toolbar input, .toolbar select { width: auto; min-width: 180px; }
+select, textarea { width: 100%; padding: 8px; border: 1px solid #c4ccd6; border-radius: 6px; font: inherit; background: #fff; }
+button.secondary { background: #fff; color: #1d4ed8; }
+button.danger { background: #b42318; border-color: #b42318; }
+button.link { background: none; border: none; color: #1d4ed8; padding: 0; text-decoration: underline; }
+.badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.78rem; background: #e4e8ee; }
+.badge.go, .badge.won, .badge.paid { background: #d1fadf; }
+.badge.no_go, .badge.lost, .badge.cancelled { background: #e4e8ee; }
+.badge.submitted, .badge.requested { background: #dbeafe; }
+.badge.amber { background: #fef0c7; }
+.badge.red { background: #fee4e2; color: #b42318; }
+.card { background: #fff; border-radius: 8px; padding: 16px; margin: 12px 0; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+.facts { display: grid; grid-template-columns: 200px 1fr; gap: 6px 12px; margin: 0; }
+.facts dt { color: #5f6b7a; }
+.facts dd { margin: 0; white-space: pre-wrap; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+tr.clickable { cursor: pointer; }
+tr.clickable:hover { background: #f5f7fa; }
+@media (max-width: 720px) { .grid2 { grid-template-columns: 1fr; } .facts { grid-template-columns: 1fr; } }
