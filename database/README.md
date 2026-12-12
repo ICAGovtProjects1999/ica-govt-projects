@@ -19,6 +19,7 @@ Rules:
 | 005_seed_roles_and_master_data.sql | 14 roles, 5 schemes, 36 states and UTs (7 pilot states flagged) |
 | 006_tenders.sql | tenders, tender fee / EMD / PBG requests, tender documents, go / no-bid and submit rules |
 | 007_tender_storage.sql | private `tender-docs` file bucket and its access rules (Supabase only) |
+| 008_zones.sql | three zones with their states and union territories; pan-India tenders decided by Zone 1's AVP |
 
 When a migration adds a table, add its `audit_row` trigger line in the same migration.
 
@@ -26,4 +27,4 @@ When a migration adds a table, add its `audit_row` trigger line in the same migr
 
 `tests/` holds a local Postgres smoke test: `local_auth_stub.sql` fakes Supabase's `auth` schema, then
 `rls_smoke_test.sql` checks that each role sees only its scope, project approval follows maker-checker, and the
-audit log cannot be edited. Run it on a scratch database only, after applying 001 to 005. `rls_tenders_test.sql` checks the tender rules after 006.
+audit log cannot be edited. Run it on a scratch database only, after applying 001 to 005 (before 008, which seeds the real zones). `rls_tenders_test.sql` checks the tender and zone rules after 006 and 008.

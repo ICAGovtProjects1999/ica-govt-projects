@@ -5,13 +5,10 @@ insert into auth.users(id,email) values
  ('00000000-0000-0000-0000-0000000000b3','avp2@x'),('00000000-0000-0000-0000-0000000000b4','acc@x'),
  ('00000000-0000-0000-0000-0000000000b5','admin@x'),('00000000-0000-0000-0000-0000000000b6','mgmt@x'),
  ('00000000-0000-0000-0000-0000000000b7','audit@x');
-insert into zones(id,code,name) values ('11111111-1111-1111-1111-111111111111','Z1','Zone 1'),('22222222-2222-2222-2222-222222222222','Z2','Zone 2') on conflict do nothing;
-update states set zone_id='11111111-1111-1111-1111-111111111111' where code='KA';
-update states set zone_id='22222222-2222-2222-2222-222222222222' where code='GJ';
 insert into user_scopes(user_id,role_code,scope_type,scope_id) values
  ('00000000-0000-0000-0000-0000000000b1','BD','global',null),
- ('00000000-0000-0000-0000-0000000000b2','ZONE_COMMANDER','zone','11111111-1111-1111-1111-111111111111'),
- ('00000000-0000-0000-0000-0000000000b3','ZONE_COMMANDER','zone','22222222-2222-2222-2222-222222222222'),
+ ('00000000-0000-0000-0000-0000000000b2','ZONE_COMMANDER','zone',(select id from zones where code='Z1')),
+ ('00000000-0000-0000-0000-0000000000b3','ZONE_COMMANDER','zone',(select id from zones where code='Z2')),
  ('00000000-0000-0000-0000-0000000000b4','ACCOUNTS','global',null),
  ('00000000-0000-0000-0000-0000000000b5','HO_ADMIN','global',null),
  ('00000000-0000-0000-0000-0000000000b6','MANAGEMENT','global',null),
@@ -30,7 +27,7 @@ insert into tenders(tender_ref,title,department) values ('T1','dup','KSDC');
 \echo '--- BD cannot insert as won (expect error)'
 insert into tenders(tender_ref,title,department,status) values ('T9','x','D','won');
 
-\echo '--- visibility (expect bd 3, avp 2 (KA + pan-India), avp2 2 (GJ + pan-India), acc 3, mgmt 3, audit 0)'
+\echo '--- visibility (expect bd 3, avp(Z1) 3 (KA, GJ, pan-India), avp2(Z2) 1 (pan-India only), acc 3, mgmt 3, audit 0)'
 select 'bd', count(*) from tenders;
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000b2'); select 'avp', count(*) from tenders;
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000b3'); select 'avp2', count(*) from tenders;
@@ -38,6 +35,11 @@ select pg_temp.as_user('00000000-0000-0000-0000-0000000000b4'); select 'acc', co
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000b6'); select 'mgmt', count(*) from tenders;
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000b7'); select 'audit', count(*) from tenders;
 
+\echo '--- AVP of Z2 cannot decide the pan-India tender (expect 0 rows), AVP of Z1 can'
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000b3');
+update tenders set status='go' where tender_ref='T3';
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000b2');
+update tenders set status='go' where tender_ref='T3';
 \echo '--- BD cannot take the decision (expect error)'
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000b1');
 update tenders set status='go' where tender_ref='T1';
