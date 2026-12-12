@@ -1,6 +1,7 @@
 import { NavLink, Outlet } from 'react-router-dom'
 import { useAuth } from '../auth/context'
 import { ROLES } from '../lib/roles'
+import { isDemo } from '../lib/supabase'
 
 export default function Layout() {
   const { modules, profile, roles, signOut } = useAuth()
@@ -25,6 +26,7 @@ export default function Layout() {
           </div>
           <button type="button" onClick={signOut}>Sign out</button>
         </header>
+        {isDemo && <div className="demo-bar">Demo mode: sample data held in this browser tab only. It resets when you reload. Nothing is saved to a database.</div>}
         <main className="content">
           <Outlet />
         </main>

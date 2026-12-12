@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../auth/context'
 import { formatDate, formatMoney } from '../../lib/format'
-import { supabase } from '../../lib/supabase'
+import { db } from '../../lib/supabase'
 import { TENDER_STATUS, deadlineFlag, effectiveLastDate, tenderPermissions } from '../../lib/tenders'
 
 export default function TenderList() {
@@ -11,14 +11,14 @@ export default function TenderList() {
   const perms = tenderPermissions(roles)
   const [rows, setRows] = useState([])
   const [error, setError] = useState(null)
-  const [loading, setLoading] = useState(Boolean(supabase))
+  const [loading, setLoading] = useState(Boolean(db))
   const [status, setStatus] = useState('all')
   const [search, setSearch] = useState('')
 
   useEffect(() => {
-    if (!supabase) return undefined
+    if (!db) return undefined
     let cancelled = false
-    supabase
+    db
       .from('tenders')
       .select('id, tender_ref, title, department, status, last_date, extended_date, project_value, emd_amount, states(name)')
       .order('last_date', { ascending: true, nullsFirst: false })
@@ -42,7 +42,7 @@ export default function TenderList() {
     })
   }, [rows, status, search])
 
-  if (!supabase) return <p className="notice">Connect Supabase to view tenders.</p>
+  if (!db) return <p className="notice">Connect Supabase to view tenders.</p>
 
   return (
     <div>

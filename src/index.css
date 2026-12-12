@@ -55,3 +55,4 @@ button.link { background: none; border: none; color: #1d4ed8; padding: 0; text-d
 tr.clickable { cursor: pointer; }
 tr.clickable:hover { background: #f5f7fa; }
 @media (max-width: 720px) { .grid2 { grid-template-columns: 1fr; } .facts { grid-template-columns: 1fr; } }
+.demo-bar { background: #fff4e5; border-bottom: 1px solid #f5c26b; padding: 6px 24px; font-size: 0.85rem; }

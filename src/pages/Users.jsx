@@ -1,18 +1,18 @@
 import { useEffect, useState } from 'react'
-import { supabase } from '../lib/supabase'
+import { db } from '../lib/supabase'
 import { ROLES } from '../lib/roles'
 
 export default function Users() {
   const [users, setUsers] = useState([])
   const [error, setError] = useState(null)
-  const [loading, setLoading] = useState(Boolean(supabase))
+  const [loading, setLoading] = useState(Boolean(db))
 
   useEffect(() => {
-    if (!supabase) return undefined
+    if (!db) return undefined
     let cancelled = false
     Promise.all([
-      supabase.from('profiles').select('id, full_name, email, is_active').order('full_name'),
-      supabase.from('user_scopes').select('user_id, role_code, scope_type'),
+      db.from('profiles').select('id, full_name, email, is_active').order('full_name'),
+      db.from('user_scopes').select('user_id, role_code, scope_type'),
     ]).then(([p, s]) => {
       if (cancelled) return
       const err = p.error || s.error
@@ -27,7 +27,7 @@ export default function Users() {
     }
   }, [])
 
-  if (!supabase) return <p className="notice">Connect Supabase to view users.</p>
+  if (!db) return <p className="notice">Connect Supabase to view users.</p>
 
   return (
     <div>

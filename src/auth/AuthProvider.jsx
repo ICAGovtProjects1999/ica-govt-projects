@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase'
+import { setDemoRole } from '../lib/demoClient'
 import { ROLES, modulesForRoles } from '../lib/roles'
 import { AuthContext, DEV_IDENTITY } from './context'
 
@@ -90,7 +91,7 @@ export function AuthProvider({ children }) {
       canView: (key) => modulesForRoles(roles).some((m) => m.key === key),
       signIn,
       signOut,
-      devSignIn: (role) => setDevRole(role),
+      devSignIn: (role) => { setDemoRole(role); setDevRole(role) },
     }
   }, [session, access, devRole, loading, error, signIn, signOut])
 

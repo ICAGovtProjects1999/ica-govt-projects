@@ -4,7 +4,7 @@ insert into auth.users(id,email) values
  ('00000000-0000-0000-0000-0000000000b1','bd@x'),('00000000-0000-0000-0000-0000000000b2','avp@x'),
  ('00000000-0000-0000-0000-0000000000b3','avp2@x'),('00000000-0000-0000-0000-0000000000b4','acc@x'),
  ('00000000-0000-0000-0000-0000000000b5','admin@x'),('00000000-0000-0000-0000-0000000000b6','mgmt@x'),
- ('00000000-0000-0000-0000-0000000000b7','audit@x');
+ ('00000000-0000-0000-0000-0000000000b7','audit@x'),('00000000-0000-0000-0000-0000000000b8','pay@x');
 insert into user_scopes(user_id,role_code,scope_type,scope_id) values
  ('00000000-0000-0000-0000-0000000000b1','BD','global',null),
  ('00000000-0000-0000-0000-0000000000b2','ZONE_COMMANDER','zone',(select id from zones where code='Z1')),
@@ -12,7 +12,8 @@ insert into user_scopes(user_id,role_code,scope_type,scope_id) values
  ('00000000-0000-0000-0000-0000000000b4','ACCOUNTS','global',null),
  ('00000000-0000-0000-0000-0000000000b5','HO_ADMIN','global',null),
  ('00000000-0000-0000-0000-0000000000b6','MANAGEMENT','global',null),
- ('00000000-0000-0000-0000-0000000000b7','AUDIT','global',null);
+ ('00000000-0000-0000-0000-0000000000b7','AUDIT','global',null),
+ ('00000000-0000-0000-0000-0000000000b8','PAYMENT','global',null);
 create function pg_temp.as_user(u text) returns void language plpgsql as $$ begin perform set_config('request.jwt.claim.sub', u, false); end $$;
 set role authenticated;
 
@@ -34,6 +35,10 @@ select pg_temp.as_user('00000000-0000-0000-0000-0000000000b3'); select 'avp2', c
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000b4'); select 'acc', count(*) from tenders;
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000b6'); select 'mgmt', count(*) from tenders;
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000b7'); select 'audit', count(*) from tenders;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000b8'); select 'payment', count(*) from tenders;
+\echo '--- Payment team cannot change tenders (expect 0 rows)'
+update tenders set title='x';
+insert into tenders(tender_ref,title,department) values ('TP','p','D');  -- expect error
 
 \echo '--- AVP of Z2 cannot see or decide the pan-India tender (expect 0 rows), AVP of Z1 can'
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000b3');

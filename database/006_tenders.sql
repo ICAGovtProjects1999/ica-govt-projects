@@ -81,14 +81,14 @@ alter table public.tender_payment_requests enable row level security;
 alter table public.tender_documents enable row level security;
 
 -- ------------------------------------------------------------- visibility
--- BD, HO Admin, Accounts and Management see every tender. An AVP sees tenders assigned to
+-- BD, HO Admin, Accounts, Payment and Management see every tender (Payment read-only). An AVP sees tenders assigned to
 -- them, tenders in the states of their zone, and pan-India tenders. Audit does not see tenders.
 create or replace function app.can_see_tender(p_tender uuid)
 returns boolean
 language sql stable security definer
 set search_path = public
 as $$
-  select app.has_any_role(array['HO_ADMIN','BD','ACCOUNTS','MANAGEMENT'])
+  select app.has_any_role(array['HO_ADMIN','BD','ACCOUNTS','MANAGEMENT','PAYMENT'])
       or (app.has_role('ZONE_COMMANDER') and exists (
             select 1 from public.tenders t
             where t.id = p_tender

@@ -51,7 +51,7 @@ returns boolean
 language sql stable security definer
 set search_path = public
 as $$
-  select app.has_any_role(array['HO_ADMIN','BD','ACCOUNTS','MANAGEMENT'])
+  select app.has_any_role(array['HO_ADMIN','BD','ACCOUNTS','MANAGEMENT','PAYMENT'])
       or app.can_decide_tender(p_tender);
 $$;
 

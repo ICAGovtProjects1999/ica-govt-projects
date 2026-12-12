@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { supabase } from '../../lib/supabase'
+import { db } from '../../lib/supabase'
 
 const EMPTY = {
   tender_ref: '', title: '', department: '', state_id: '', scheme_id: '', published_date: '', last_date: '', extended_date: '',
@@ -29,13 +29,13 @@ export default function TenderForm() {
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
-    if (!supabase) return undefined
+    if (!db) return undefined
     let cancelled = false
     Promise.all([
-      supabase.from('states').select('id, name').order('name'),
-      supabase.from('schemes').select('id, name').eq('is_active', true).order('name'),
-      supabase.rpc('list_avps'),
-      id ? supabase.from('tenders').select('*').eq('id', id).maybeSingle() : Promise.resolve({ data: null }),
+      db.from('states').select('id, name').order('name'),
+      db.from('schemes').select('id, name').eq('is_active', true).order('name'),
+      db.rpc('list_avps'),
+      id ? db.from('tenders').select('*').eq('id', id).maybeSingle() : Promise.resolve({ data: null }),
     ]).then(([s, sc, a, t]) => {
       if (cancelled) return
       setStates(s.data ?? [])
@@ -54,7 +54,7 @@ export default function TenderForm() {
     }
   }, [id])
 
-  if (!supabase) return <p className="notice">Connect Supabase to enter tenders.</p>
+  if (!db) return <p className="notice">Connect Supabase to enter tenders.</p>
 
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }))
   const field = (key, label, props = {}) => (
@@ -70,8 +70,8 @@ export default function TenderForm() {
     setError(null)
     const payload = clean(form)
     const res = id
-      ? await supabase.from('tenders').update(payload).eq('id', id).select('id').single()
-      : await supabase.from('tenders').insert(payload).select('id').single()
+      ? await db.from('tenders').update(payload).eq('id', id).select('id').single()
+      : await db.from('tenders').insert(payload).select('id').single()
     setSaving(false)
     if (res.error) {
       setError(res.error.code === '23505' ? 'A tender with this Tender ID already exists for this department.' : res.error.message)

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../../auth/context'
 import { formatDate, formatMoney } from '../../lib/format'
-import { supabase } from '../../lib/supabase'
+import { db } from '../../lib/supabase'
 import { DOC_TYPES, REQUEST_KIND, TENDER_STATUS, deadlineFlag, tenderPermissions } from '../../lib/tenders'
 
 const BUCKET = 'tender-docs'
@@ -10,13 +10,13 @@ const BUCKET = 'tender-docs'
 async function uploadFile(tenderId, file) {
   const safe = file.name.replace(/[^\w.\- ]+/g, '_')
   const path = `${tenderId}/${Date.now()}-${safe}`
-  const { error } = await supabase.storage.from(BUCKET).upload(path, file, { upsert: false })
+  const { error } = await db.storage.from(BUCKET).upload(path, file, { upsert: false })
   if (error) throw error
   return path
 }
 
 async function openFile(path) {
-  const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(path, 60)
+  const { data, error } = await db.storage.from(BUCKET).createSignedUrl(path, 60)
   if (error) throw error
   window.open(data.signedUrl, '_blank', 'noopener')
 }
@@ -63,7 +63,7 @@ function RequestForm({ tender, existing, onDone }) {
   async function submit(e) {
     e.preventDefault()
     setError(null)
-    const { error: err } = await supabase.from('tender_payment_requests').insert({
+    const { error: err } = await db.from('tender_payment_requests').insert({
       tender_id: tender.id,
       kind,
       amount: Number(amount),
@@ -111,12 +111,12 @@ function PaymentRow({ request, canRecord, onChange }) {
     setBusy(true)
     try {
       const path = await uploadFile(request.tender_id, file)
-      const { error: err } = await supabase
+      const { error: err } = await db
         .from('tender_payment_requests')
         .update({ status: 'paid', paid_on: paidOn, reference_no: ref, proof_path: path, account_note: note || null })
         .eq('id', request.id)
       if (err) throw err
-      await supabase.from('tender_documents').insert({ tender_id: request.tender_id, doc_type: 'other', file_name: `${REQUEST_KIND[request.kind]} proof - ${file.name}`, storage_path: path })
+      await db.from('tender_documents').insert({ tender_id: request.tender_id, doc_type: 'other', file_name: `${REQUEST_KIND[request.kind]} proof - ${file.name}`, storage_path: path })
       onChange()
     } catch (err) {
       setError(err.message)
@@ -125,7 +125,7 @@ function PaymentRow({ request, canRecord, onChange }) {
   }
 
   async function notRequired() {
-    const { error: err } = await supabase.from('tender_payment_requests').update({ status: 'not_required' }).eq('id', request.id)
+    const { error: err } = await db.from('tender_payment_requests').update({ status: 'not_required' }).eq('id', request.id)
     if (err) setError(err.message)
     else onChange()
   }
@@ -176,7 +176,7 @@ function Documents({ tender, docs, canUpload, onChange }) {
     setError(null)
     try {
       const path = await uploadFile(tender.id, file)
-      const { error: err } = await supabase.from('tender_documents').insert({ tender_id: tender.id, doc_type: type, file_name: file.name, storage_path: path })
+      const { error: err } = await db.from('tender_documents').insert({ tender_id: tender.id, doc_type: type, file_name: file.name, storage_path: path })
       if (err) throw err
       setFile(null)
       e.target.reset()
@@ -228,13 +228,13 @@ export default function TenderDetail() {
   const [docs, setDocs] = useState([])
   const [note, setNote] = useState('')
   const [error, setError] = useState(null)
-  const [loading, setLoading] = useState(Boolean(supabase))
+  const [loading, setLoading] = useState(Boolean(db))
 
   const load = useCallback(async () => {
     const [t, r, d] = await Promise.all([
-      supabase.from('tenders').select('*, states(name), schemes(name)').eq('id', id).maybeSingle(),
-      supabase.from('tender_payment_requests').select('*').eq('tender_id', id).order('created_at'),
-      supabase.from('tender_documents').select('*').eq('tender_id', id).order('uploaded_at', { ascending: false }),
+      db.from('tenders').select('*, states(name), schemes(name)').eq('id', id).maybeSingle(),
+      db.from('tender_payment_requests').select('*').eq('tender_id', id).order('created_at'),
+      db.from('tender_documents').select('*').eq('tender_id', id).order('uploaded_at', { ascending: false }),
     ])
     setTender(t.data)
     setRequests(r.data ?? [])
@@ -245,18 +245,18 @@ export default function TenderDetail() {
   }, [id])
 
   useEffect(() => {
-    if (!supabase) return
+    if (!db) return
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load()
   }, [load])
 
-  if (!supabase) return <p className="notice">Connect Supabase to view tenders.</p>
+  if (!db) return <p className="notice">Connect Supabase to view tenders.</p>
   if (loading) return <p className="muted">Loading...</p>
   if (!tender) return <div><p className="muted">Tender not found, or you do not have access to it.</p><Link to="/tenders">Back to tenders</Link></div>
 
   async function move(status, extra = {}) {
     setError(null)
-    const { error: err } = await supabase.from('tenders').update({ status, ...extra }).eq('id', id)
+    const { error: err } = await db.from('tenders').update({ status, ...extra }).eq('id', id)
     if (err) setError(err.message)
     else { setNote(''); load() }
   }

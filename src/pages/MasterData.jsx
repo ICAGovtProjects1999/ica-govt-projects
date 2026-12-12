@@ -1,20 +1,20 @@
 import { useEffect, useState } from 'react'
-import { supabase } from '../lib/supabase'
+import { db } from '../lib/supabase'
 
 const LISTS = [
-  { key: 'states', label: 'States', query: () => supabase.from('states').select('code, name, is_pilot, zones(name)').order('name') },
-  { key: 'zones', label: 'Zones', query: () => supabase.from('zones').select('code, name').order('name') },
-  { key: 'schemes', label: 'Schemes', query: () => supabase.from('schemes').select('code, name, is_active').order('name') },
+  { key: 'states', label: 'States', query: () => db.from('states').select('code, name, is_pilot, zones(name)').order('name') },
+  { key: 'zones', label: 'Zones', query: () => db.from('zones').select('code, name').order('name') },
+  { key: 'schemes', label: 'Schemes', query: () => db.from('schemes').select('code, name, is_active').order('name') },
 ]
 
 export default function MasterData() {
   const [active, setActive] = useState('states')
   const [rows, setRows] = useState([])
   const [error, setError] = useState(null)
-  const [loading, setLoading] = useState(Boolean(supabase))
+  const [loading, setLoading] = useState(Boolean(db))
 
   useEffect(() => {
-    if (!supabase) return undefined
+    if (!db) return undefined
     let cancelled = false
     LISTS.find((l) => l.key === active)
       .query()
@@ -29,7 +29,7 @@ export default function MasterData() {
     }
   }, [active])
 
-  if (!supabase) return <p className="notice">Connect Supabase to view master data.</p>
+  if (!db) return <p className="notice">Connect Supabase to view master data.</p>
 
   return (
     <div>

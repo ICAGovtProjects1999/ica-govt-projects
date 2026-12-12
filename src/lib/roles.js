@@ -62,7 +62,7 @@ export const ROLE_MODULES = {
   AUDIT: ['dashboard', 'projects', 'partners', 'centres', 'batches', 'trainers', 'trainees',
     'attendance', 'assessments', 'certificates', 'placements', 'handholding', 'flags', 'audit', 'reports', 'masterdata'],
   ACCOUNTS: ['dashboard', 'tenders', 'projects', 'billing', 'payments', 'flags', 'reports'],
-  PAYMENT: ['dashboard', 'payments', 'flags', 'reports'],
+  PAYMENT: ['dashboard', 'tenders', 'payments', 'flags', 'reports'],
   MANAGEMENT: ['dashboard', 'tenders', 'projects', 'partners', 'centres', 'batches', 'trainees', 'placements',
     'flags', 'billing', 'payments', 'reports', 'masterdata'],
 }

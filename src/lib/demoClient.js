@@ -1,0 +1,253 @@
+// A tiny in-memory stand-in for the Supabase client, used only in the dev server with the
+// dev identity switched on and no Supabase keys. It lets every screen be tried without a
+// database. Data lives in the browser tab and resets on reload. It copies the main business
+// rules of the real database (see database/006_tenders.sql) but is NOT a security check.
+
+let demoRole = null
+export function setDemoRole(role) {
+  demoRole = role
+}
+
+const today = new Date()
+const iso = (offset) => {
+  const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + offset)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+let counter = 100
+const newId = (prefix) => `${prefix}-${++counter}`
+
+const ZONES = [
+  { id: 'z1', code: 'Z1', name: 'Zone 1 - West, South and Delhi' },
+  { id: 'z2', code: 'Z2', name: 'Zone 2 - North' },
+  { id: 'z3', code: 'Z3', name: 'Zone 3 - East and North-East' },
+]
+const STATE_ROWS = [
+  ['Z1', 'GJ', 'Gujarat', true], ['Z1', 'MH', 'Maharashtra'], ['Z1', 'GA', 'Goa'], ['Z1', 'DD', 'Dadra and Nagar Haveli and Daman and Diu'],
+  ['Z1', 'MP', 'Madhya Pradesh', true], ['Z1', 'KA', 'Karnataka', true], ['Z1', 'AP', 'Andhra Pradesh', true], ['Z1', 'TS', 'Telangana'],
+  ['Z1', 'TN', 'Tamil Nadu'], ['Z1', 'KL', 'Kerala'], ['Z1', 'PY', 'Puducherry'], ['Z1', 'LD', 'Lakshadweep'], ['Z1', 'DL', 'Delhi'],
+  ['Z2', 'RJ', 'Rajasthan', true], ['Z2', 'HR', 'Haryana', true], ['Z2', 'PB', 'Punjab'], ['Z2', 'HP', 'Himachal Pradesh'],
+  ['Z2', 'UK', 'Uttarakhand'], ['Z2', 'UP', 'Uttar Pradesh'], ['Z2', 'JK', 'Jammu and Kashmir'], ['Z2', 'CH', 'Chandigarh'], ['Z2', 'LA', 'Ladakh'],
+  ['Z3', 'WB', 'West Bengal', true], ['Z3', 'OD', 'Odisha'], ['Z3', 'BR', 'Bihar'], ['Z3', 'JH', 'Jharkhand'], ['Z3', 'CG', 'Chhattisgarh'],
+  ['Z3', 'AN', 'Andaman and Nicobar Islands'], ['Z3', 'AS', 'Assam'], ['Z3', 'AR', 'Arunachal Pradesh'], ['Z3', 'MN', 'Manipur'],
+  ['Z3', 'ML', 'Meghalaya'], ['Z3', 'MZ', 'Mizoram'], ['Z3', 'NL', 'Nagaland'], ['Z3', 'TR', 'Tripura'], ['Z3', 'SK', 'Sikkim'],
+]
+const stateId = (code) => `st-${code}`
+
+const tender = (n, extra) => ({
+  id: `t-${n}`, tender_ref: '', title: '', department: '', state_id: null, scheme_id: 'sc-PMV', published_date: iso(-20),
+  last_date: iso(10), extended_date: null, submission_time: '3:00 PM', project_value: null, emd_amount: null, tender_fee: null,
+  pbg_amount: null, payment_mode: 'Online', submission_mode: 'online', payment_terms: null, corrigendum: null, source_url: null,
+  notes: null, assigned_to: null, status: 'identified', decision_note: null, decided_by: null, decided_at: null, submitted_at: null,
+  outcome_note: null, entered_by: 'demo-bd', created_at: new Date().toISOString(), updated_at: new Date().toISOString(), ...extra,
+})
+
+const tables = {
+  zones: ZONES,
+  states: STATE_ROWS.map(([z, code, name, pilot]) => ({ id: stateId(code), code, name, is_pilot: Boolean(pilot), zone_id: `z${z.slice(1)}` })),
+  schemes: [
+    { id: 'sc-PMV', code: 'PMV', name: 'PM Vishwakarma', is_active: true },
+    { id: 'sc-DDUGKY', code: 'DDUGKY', name: 'DDU-GKY', is_active: true },
+    { id: 'sc-PMKVY', code: 'PMKVY', name: 'PMKVY', is_active: true },
+    { id: 'sc-SANKALP', code: 'SANKALP', name: 'SANKALP', is_active: true },
+    { id: 'sc-BOCW', code: 'BOCW', name: 'BOCW', is_active: true },
+  ],
+  profiles: [
+    { id: 'demo-admin', full_name: 'Demo HO Admin', email: 'admin@demo', is_active: true },
+    { id: 'avp-1', full_name: 'AVP 1 (West, South, Delhi)', email: 'avp1@demo', is_active: true },
+    { id: 'avp-2', full_name: 'AVP 2 (North)', email: 'avp2@demo', is_active: true },
+    { id: 'avp-3', full_name: 'AVP 3 (East, North-East)', email: 'avp3@demo', is_active: true },
+  ],
+  user_scopes: [
+    { user_id: 'demo-admin', role_code: 'HO_ADMIN', scope_type: 'global' },
+    { user_id: 'avp-1', role_code: 'ZONE_COMMANDER', scope_type: 'zone' },
+    { user_id: 'avp-2', role_code: 'ZONE_COMMANDER', scope_type: 'zone' },
+    { user_id: 'avp-3', role_code: 'ZONE_COMMANDER', scope_type: 'zone' },
+  ],
+  tenders: [
+    tender(1, { tender_ref: 'GSDM/PMV/2026/014', title: 'PM Vishwakarma training in Gujarat districts', department: 'Gujarat Skill Development Mission', state_id: stateId('GJ'), last_date: iso(2), project_value: 48000000, emd_amount: 960000, tender_fee: 11800, pbg_amount: 2400000 }),
+    tender(2, { tender_ref: 'KSDC/2026/221', title: 'Skill training for artisans, Karnataka', department: 'Karnataka Skill Development Corporation', state_id: stateId('KA'), status: 'go', last_date: iso(6), project_value: 32000000, emd_amount: 640000, tender_fee: 5900, decided_by: 'avp-1', decided_at: new Date().toISOString(), decision_note: 'Good fit, we have two centres in Bengaluru.' }),
+    tender(3, { tender_ref: 'NSDC/EMP/2026/07', title: 'Empanelment of training partners, pan-India', department: 'NSDC', state_id: null, status: 'submitted', last_date: iso(-5), project_value: null, emd_amount: 500000, decided_by: 'avp-1', decided_at: new Date().toISOString(), submitted_at: new Date().toISOString(), decision_note: 'Strategic' }),
+    tender(4, { tender_ref: 'RSLDC/2026/88', title: 'Rajasthan artisan upskilling', department: 'RSLDC', state_id: stateId('RJ'), status: 'no_go', last_date: iso(-12), decision_note: 'Payment terms too long.', decided_by: 'avp-2', decided_at: new Date().toISOString() }),
+    tender(5, { tender_ref: 'WBSCVT/2026/31', title: 'West Bengal weaver training', department: 'WB State Council for Vocational Training', state_id: stateId('WB'), status: 'won', last_date: iso(-40), project_value: 21000000, decided_by: 'avp-3', decided_at: new Date().toISOString(), submitted_at: new Date().toISOString() }),
+  ],
+  tender_payment_requests: [
+    { id: 'r-1', tender_id: 't-2', kind: 'emd', amount: 640000, needed_by: iso(4), instrument: 'Bank guarantee', request_note: 'Please arrange before the weekend', status: 'requested', paid_on: null, reference_no: null, proof_path: null, account_note: null, requested_by: 'avp-1', recorded_by: null, created_at: new Date().toISOString() },
+    { id: 'r-2', tender_id: 't-2', kind: 'tender_fee', amount: 5900, needed_by: iso(4), instrument: 'Online', request_note: null, status: 'paid', paid_on: iso(-1), reference_no: 'UTR2026120100123', proof_path: 'demo/fee-proof.pdf', account_note: null, requested_by: 'avp-1', recorded_by: 'demo-acc', created_at: new Date().toISOString() },
+  ],
+  tender_documents: [
+    { id: 'd-1', tender_id: 't-2', doc_type: 'tender_notice', file_name: 'KSDC tender notice.pdf', storage_path: 'demo/notice.pdf', uploaded_by: 'demo-bd', uploaded_at: new Date().toISOString() },
+  ],
+}
+
+const RELATIONS = {
+  tenders: { states: { fk: 'state_id', table: 'states' }, schemes: { fk: 'scheme_id', table: 'schemes' } },
+  states: { zones: { fk: 'zone_id', table: 'zones' } },
+}
+
+const files = new Map()
+
+function splitTop(str) {
+  const out = []
+  let depth = 0
+  let cur = ''
+  for (const ch of str) {
+    if (ch === '(') depth++
+    if (ch === ')') depth--
+    if (ch === ',' && depth === 0) { out.push(cur.trim()); cur = '' } else cur += ch
+  }
+  if (cur.trim()) out.push(cur.trim())
+  return out
+}
+
+function project(table, row, selectStr) {
+  if (!selectStr || selectStr.trim() === '*') return { ...row }
+  const out = {}
+  for (const part of splitTop(selectStr)) {
+    const rel = part.match(/^(\w+)\((.*)\)$/)
+    if (part === '*') Object.assign(out, row)
+    else if (rel) {
+      const def = RELATIONS[table]?.[rel[1]]
+      const target = def ? tables[def.table].find((r) => r.id === row[def.fk]) : null
+      out[rel[1]] = target ? project(def.table, target, rel[2]) : null
+    } else out[part] = row[part]
+  }
+  return out
+}
+
+const has = (r) => demoRole === r
+const isAdmin = () => has('HO_ADMIN')
+const isAvp = () => has('ZONE_COMMANDER') || isAdmin()
+
+function visibleRows(table) {
+  const rows = tables[table]
+  if (table === 'tenders' && has('AUDIT')) return []
+  if ((table === 'tender_payment_requests' || table === 'tender_documents') && has('AUDIT')) return []
+  return rows
+}
+
+const fail = (message, code) => ({ data: null, error: { message, code } })
+
+function guardTenderUpdate(row, patch) {
+  if (['no_go', 'won', 'lost', 'cancelled'].includes(row.status) && !isAdmin()) return `Tender is closed (${row.status}), only HO Admin can change it`
+  if (patch.status && patch.status !== row.status) {
+    if (['go', 'no_go'].includes(patch.status)) {
+      if (!isAvp()) return 'Only the AVP takes the go / no-bid decision'
+      if (row.status !== 'identified' && !isAdmin()) return 'Decision already taken'
+    } else if (patch.status === 'submitted') {
+      if (row.status !== 'go') return 'Only a tender marked go can be submitted'
+      if (!isAvp()) return 'Only the AVP submits the bid'
+      if (tables.tender_payment_requests.some((r) => r.tender_id === row.id && r.status === 'requested')) return 'Bid cannot be submitted while a tender fee, EMD or PBG request is still open'
+    } else if (['won', 'lost'].includes(patch.status)) {
+      if (row.status !== 'submitted') return 'Only a submitted bid can be won or lost'
+      if (!(isAvp() || has('BD'))) return 'Not allowed'
+    } else if (patch.status === 'cancelled') {
+      if (!(isAvp() || has('BD'))) return 'Not allowed'
+    }
+  } else if (!(isAdmin() || has('BD'))) {
+    return 'AVP can change only the decision, status and outcome of a tender'
+  }
+  return null
+}
+
+class Query {
+  constructor(table) {
+    this.table = table
+    this.op = 'select'
+    this.filters = []
+    this.sel = '*'
+    this.mode = null
+    this.order_ = null
+  }
+
+  select(str = '*') { this.sel = str; this._selected = true; return this }
+  insert(payload) { this.op = 'insert'; this.payload = payload; return this }
+  update(payload) { this.op = 'update'; this.payload = payload; return this }
+  eq(col, val) { this.filters.push([col, val]); return this }
+  order(col, opts = {}) { this.order_ = { col, asc: opts.ascending !== false, nullsFirst: opts.nullsFirst }; return this }
+  maybeSingle() { this.mode = 'maybe'; return this }
+  // single() errors when no row matches, like the real client.
+  single() { this.mode = 'one'; return this }
+  then(resolve, reject) { return new Promise((r) => setTimeout(r, 120)).then(() => this.run()).then(resolve, reject) }
+
+  run() {
+    const t = this.table
+    if (!tables[t]) return fail(`Unknown table ${t}`)
+    const match = (r) => this.filters.every(([c, v]) => r[c] === v)
+    let rows
+
+    if (this.op === 'insert') {
+      const row = { ...this.payload }
+      if (t === 'tenders') {
+        if (!(isAdmin() || has('BD'))) return fail('new row violates row-level security policy for table "tenders"')
+        if (tables.tenders.some((x) => x.tender_ref === row.tender_ref && x.department === row.department)) return fail('duplicate key value violates unique constraint "tender_ref_unique"', '23505')
+        Object.assign(row, tender(0, row), { id: newId('t') })
+      } else if (t === 'tender_payment_requests') {
+        if (!isAvp()) return fail('new row violates row-level security policy for table "tender_payment_requests"')
+        if (tables.tender_payment_requests.some((x) => x.tender_id === row.tender_id && x.kind === row.kind)) return fail('duplicate key value violates unique constraint "one_request_per_kind"', '23505')
+        Object.assign(row, { id: newId('r'), status: 'requested', requested_by: demoRole, created_at: new Date().toISOString() })
+      } else if (t === 'tender_documents') {
+        Object.assign(row, { id: newId('d'), uploaded_by: demoRole, uploaded_at: new Date().toISOString() })
+      } else row.id = row.id ?? newId(t)
+      tables[t].push(row)
+      rows = [row]
+    } else if (this.op === 'update') {
+      rows = visibleRows(t).filter(match)
+      for (const row of rows) {
+        let problem = null
+        if (t === 'tenders') {
+          if (!(isAdmin() || has('BD') || isAvp())) return fail('Not allowed')
+          problem = guardTenderUpdate(row, this.payload)
+          if (!problem && this.payload.status && this.payload.status !== row.status) {
+            if (['go', 'no_go'].includes(this.payload.status)) Object.assign(this.payload, { decided_by: demoRole, decided_at: new Date().toISOString() })
+            if (this.payload.status === 'submitted') this.payload.submitted_at = new Date().toISOString()
+          }
+        } else if (t === 'tender_payment_requests') {
+          if (!(isAdmin() || has('ACCOUNTS'))) return fail('Only Accounts can record the payment')
+          if (this.payload.status === 'paid' && !(this.payload.paid_on && this.payload.reference_no && this.payload.proof_path)) problem = 'Date paid, reference number and proof document are required'
+        }
+        if (problem) return fail(problem)
+      }
+      for (const row of rows) Object.assign(row, this.payload, { updated_at: new Date().toISOString() })
+    } else {
+      rows = visibleRows(t).filter(match)
+    }
+
+    if (this.order_) {
+      const { col, asc, nullsFirst } = this.order_
+      rows = [...rows].sort((a, b) => {
+        const av = a[col]; const bv = b[col]
+        if (av == null && bv == null) return 0
+        if (av == null) return nullsFirst ? -1 : 1
+        if (bv == null) return nullsFirst ? 1 : -1
+        return (av > bv ? 1 : av < bv ? -1 : 0) * (asc ? 1 : -1)
+      })
+    }
+    const out = rows.map((r) => project(t, r, this.sel))
+    if (this.op !== 'select' && !this._selected) return { data: null, error: null }
+    if (this.mode) return out.length ? { data: out[0], error: null } : (this.mode === 'maybe' ? { data: null, error: null } : fail('No rows found'))
+    return { data: out, error: null }
+  }
+}
+
+export const demoClient = {
+  from: (table) => new Query(table),
+  rpc: async (name) => {
+    if (name === 'list_avps') return { data: tables.profiles.filter((p) => p.id.startsWith('avp-')).map(({ id, full_name }) => ({ id, full_name })), error: null }
+    return { data: null, error: { message: `Unknown function ${name}` } }
+  },
+  storage: {
+    from: () => ({
+      upload: async (path, file) => { files.set(path, file); return { data: { path }, error: null } },
+      createSignedUrl: async (path) => {
+        const f = files.get(path)
+        const signedUrl = f ? URL.createObjectURL(f) : 'data:text/plain,Demo%20file%20-%20no%20real%20file%20is%20stored%20in%20demo%20mode'
+        return { data: { signedUrl }, error: null }
+      },
+    }),
+  },
+  auth: {
+    getSession: async () => ({ data: { session: null } }),
+    onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
+    signOut: async () => ({ error: null }),
+  },
+}
