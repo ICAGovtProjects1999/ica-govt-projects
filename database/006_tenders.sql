@@ -142,6 +142,7 @@ create policy tpr_insert on public.tender_payment_requests
   with check (
     status = 'requested'
     and (app.is_admin() or (app.has_role('ZONE_COMMANDER') and app.can_see_tender(tender_id)))
+    and exists (select 1 from public.tenders t where t.id = tender_id and t.status in ('go','submitted','won'))
   );
 
 create policy tpr_update on public.tender_payment_requests
@@ -161,11 +162,11 @@ create policy tdoc_insert on public.tender_documents
 
 -- ------------------------------------------------------------------ guards
 -- Tender columns and status moves:
---  * Only the BD team fills and edits the tender details (HO Admin and the AVP do not).
---    HO Admin and the AVP change only the decision, status and outcome columns.
---  * go / no_go: AVP or HO Admin, and the decision can be changed any time until the bid is
---    submitted. A change to no_go is refused once Accounts or the Payment team have acted on a
---    fee / EMD / PBG request. submitted: AVP or HO Admin, and no request may still be open.
+--  * Only the BD team creates a tender. BD and HO Admin edit the tender details; the AVP changes
+--    only the decision, status and outcome columns.
+--  * go / no_go: AVP or HO Admin, and the decision can be changed at any time until the tender is
+--    won, lost or cancelled, even after the bid is submitted. submitted: AVP or HO Admin, and no
+--    request may still be open at that moment.
 --    won / lost: BD, AVP or HO Admin. cancelled: BD, AVP or HO Admin.
 --  * A won, lost or cancelled tender is read-only except for HO Admin's status correction.
 create or replace function app.tenders_guard()
@@ -184,24 +185,17 @@ begin
     raise exception 'Tender is closed (%), only HO Admin can change it', old.status;
   end if;
 
-  -- Only BD edits the tender details.
-  if not v_bd then
+  -- Only BD and HO Admin edit the tender details.
+  if not (v_bd or v_admin) then
     if (to_jsonb(new) - v_decision_cols) is distinct from (to_jsonb(old) - v_decision_cols) then
-      raise exception 'Only the BD team edits tender details';
+      raise exception 'Only the BD team or HO Admin edits tender details';
     end if;
   end if;
 
   if new.status is distinct from old.status then
     if new.status in ('go','no_go') then
-      if old.status not in ('identified','go','no_go') then
-        raise exception 'The decision cannot be changed after the bid is submitted';
-      end if;
       if not (v_admin or v_avp) then raise exception 'Only the AVP takes the go / no-bid decision'; end if;
-      if new.status = 'no_go' and exists (
-           select 1 from public.tender_payment_requests r
-           where r.tender_id = new.id and r.status in ('entered','paid')) then
-        raise exception 'Accounts or the Payment team has already acted on a request, so this tender cannot be changed to no bid';
-      end if;
+      if old.status = 'submitted' then new.submitted_at := null; end if;
       new.decided_by := auth.uid();
       new.decided_at := now();
     elsif new.status = 'submitted' then

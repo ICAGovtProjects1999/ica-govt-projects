@@ -131,12 +131,11 @@ const fail = (message, code) => ({ data: null, error: { message, code } })
 function guardTenderUpdate(row, patch) {
   if (['won', 'lost', 'cancelled'].includes(row.status) && !isAdmin()) return `Tender is closed (${row.status}), only HO Admin can change it`
   const decisionCols = ['status', 'decision_note', 'decided_by', 'decided_at', 'submitted_at', 'outcome_note', 'assigned_to', 'updated_at']
-  if (!has('BD') && Object.keys(patch).some((k) => !decisionCols.includes(k) && patch[k] !== row[k])) return 'Only the BD team edits tender details'
+  if (!(has('BD') || isAdmin()) && Object.keys(patch).some((k) => !decisionCols.includes(k) && patch[k] !== row[k])) return 'Only the BD team or HO Admin edits tender details'
   if (patch.status && patch.status !== row.status) {
     if (['go', 'no_go'].includes(patch.status)) {
-      if (!['identified', 'go', 'no_go'].includes(row.status)) return 'The decision cannot be changed after the bid is submitted'
       if (!isAvp()) return 'Only the AVP takes the go / no-bid decision'
-      if (patch.status === 'no_go' && tables.tender_payment_requests.some((r) => r.tender_id === row.id && ['entered', 'paid'].includes(r.status))) return 'Accounts or the Payment team has already acted on a request, so this tender cannot be changed to no bid'
+      if (row.status === 'submitted') patch.submitted_at = null
     } else if (patch.status === 'submitted') {
       if (row.status !== 'go') return 'Only a tender marked go can be submitted'
       if (!isAvp()) return 'Only the AVP submits the bid'
@@ -186,7 +185,7 @@ class Query {
           if (tables.tenders.some((x) => x.tender_ref === row.tender_ref && x.department === row.department)) return fail('duplicate key value violates unique constraint "tender_ref_unique"', '23505')
           Object.assign(row, tender(0, row), { id: newId('t') })
         } else if (t === 'tender_payment_requests') {
-          if (!isAvp()) return fail('new row violates row-level security policy for table "tender_payment_requests"')
+          if (!isAvp() || !['go', 'submitted', 'won'].includes(tables.tenders.find((x) => x.id === row.tender_id)?.status)) return fail('new row violates row-level security policy for table "tender_payment_requests"')
           if (tables.tender_payment_requests.some((x) => x.tender_id === row.tender_id && x.kind === row.kind)) return fail('duplicate key value violates unique constraint "one_request_per_kind"', '23505')
           Object.assign(row, { id: newId('r'), status: 'requested', requested_by: demoRole, created_at: new Date().toISOString() })
         } else if (t === 'tender_documents') {

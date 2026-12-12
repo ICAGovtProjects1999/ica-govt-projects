@@ -25,9 +25,10 @@ insert into tenders(tender_ref,title,department,state_id) values
  ('T3','Pan India','NSDC',null);
 \echo '--- duplicate tender ref in same dept (expect error)'
 insert into tenders(tender_ref,title,department) values ('T1','dup','KSDC');
-\echo '--- HO Admin cannot fill the tender form (expect error)'
+\echo '--- HO Admin cannot create a tender (expect error) but can edit an existing one (expect ok)'
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000b5');
 insert into tenders(tender_ref,title,department) values ('TA','admin','D');
+update tenders set notes='admin note' where tender_ref='T3';
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000b1');
 insert into tenders(tender_ref,title,department,pbg_percent,pbg_amount) values ('T4','pbg pct','D4',3,30000);
 insert into tenders(tender_ref,title,department,pbg_percent) values ('T5','bad pct','D5',150);  -- expect error
@@ -88,9 +89,10 @@ update tender_payment_requests set status='paid', paid_on=current_date, referenc
 update tender_payment_requests set amount=1 where kind='emd';
 \echo '--- Accounts enters EMD and PBG, fee not required (expect ok)'
 update tender_payment_requests set status='entered', entry_ref='ACC-1' where kind in ('emd','pbg');
-\echo '--- AVP cannot switch to no_go after Accounts acted (expect error)'
+\echo '--- AVP can switch to no_go at any time, even after Accounts acted (expect ok), then back to go'
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000b2');
 update tenders set status='no_go' where tender_ref='T1';
+update tenders set status='go' where tender_ref='T1';
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000b4');
 update tender_payment_requests set status='not_required' where kind='tender_fee';
 \echo '--- Submit still blocked: EMD entered but not paid (expect error)'
@@ -103,9 +105,19 @@ update tender_payment_requests set status='paid', paid_on=current_date, referenc
 \echo '--- Payment cannot pay an item Accounts marked not required (expect error)'
 update tender_payment_requests set status='paid', paid_on=current_date, reference_no='U2', proof_path='y' where kind='tender_fee';
 select kind, status, entered_by is not null as entered, paid_by is not null as paid from tender_payment_requests order by kind;
-\echo '--- AVP submits (expect ok), then BD records won'
+\echo '--- AVP submits (expect ok); decision can still change after submission; PBG request after submission is accepted'
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000b2');
 update tenders set status='submitted' where tender_ref='T1';
+update tenders set status='no_go' where tender_ref='T1';
+select 'after no bid', status, submitted_at is null as cleared from tenders where tender_ref='T1';
+update tenders set status='go' where tender_ref='T1';
+update tenders set status='submitted' where tender_ref='T1';
+insert into tender_payment_requests(tender_id,kind,amount) select id,'pbg',1 from tenders where tender_ref='T1';  -- pbg already exists: expect duplicate error
+insert into tender_payment_requests(tender_id,kind,amount) select id,'pbg',1 from tenders where tender_ref='T2';  -- T2 not in go/submitted/won: expect error
+\echo '--- PBG requested after the bid is submitted (T3: submit with no requests, then request PBG: expect ok)'
+update tenders set status='submitted' where tender_ref='T3';
+insert into tender_payment_requests(tender_id,kind,amount) select id,'pbg',50000 from tenders where tender_ref='T3';
+select 'T3', t.status, r.kind, r.status from tenders t join tender_payment_requests r on r.tender_id=t.id where t.tender_ref='T3';
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000b1');
 update tenders set status='won' where tender_ref='T1';
 select 'T1', status, submitted_at is not null as submitted from tenders where tender_ref='T1';

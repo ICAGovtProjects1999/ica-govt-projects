@@ -65,4 +65,8 @@ create policy tenders_update on public.tenders
 drop policy tpr_insert on public.tender_payment_requests;
 create policy tpr_insert on public.tender_payment_requests
   for insert to authenticated
-  with check (status = 'requested' and app.can_decide_tender(tender_id));
+  with check (
+    status = 'requested'
+    and app.can_decide_tender(tender_id)
+    and exists (select 1 from public.tenders t where t.id = tender_id and t.status in ('go','submitted','won'))
+  );

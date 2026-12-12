@@ -51,9 +51,9 @@ export function tenderPermissions(roles) {
   const bd = has('BD')
   const avp = has('ZONE_COMMANDER')
   return {
-    // Only the BD team fills in tender details.
+    // Only the BD team enters a new tender; BD and HO Admin can edit an existing one.
     create: bd,
-    edit: bd,
+    edit: bd || admin,
     decide: admin || avp,
     submit: admin || avp,
     outcome: admin || bd || avp,

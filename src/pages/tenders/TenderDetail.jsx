@@ -365,20 +365,20 @@ export default function TenderDetail() {
         </div>
       )}
 
-      {perms.decide && ['identified', 'go', 'no_go'].includes(tender.status) && (
+      {perms.decide && ['identified', 'go', 'no_go', 'submitted'].includes(tender.status) && (
         <div className="card">
           <h2>{tender.status === 'identified' ? 'Go / no-bid decision' : 'Change the decision'}</h2>
-          {tender.status !== 'identified' && <p className="muted">The decision can be changed until the bid is submitted. A tender cannot go back to no bid once Accounts or the Payment team have acted on a request.</p>}
+          {tender.status !== 'identified' && <p className="muted">The decision can be changed at any time, even after the bid is submitted, until the tender is marked won, lost or cancelled.</p>}
           <label>Reason<textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></label>
           <div className="actions">
-            {tender.status !== 'go' && <button type="button" onClick={() => move('go', { decision_note: note || tender.decision_note })}>Go - prepare the bid</button>}
+            {!['go', 'submitted'].includes(tender.status) && <button type="button" onClick={() => move('go', { decision_note: note || tender.decision_note })}>Go - prepare the bid</button>}
             {tender.status !== 'no_go' && <button type="button" className="danger" onClick={() => move('no_go', { decision_note: note || tender.decision_note })}>No bid</button>}
             {tender.status !== 'identified' && note && <button type="button" className="secondary" onClick={() => move(tender.status, { decision_note: note })}>Update the reason only</button>}
           </div>
         </div>
       )}
 
-      {['go', 'submitted', 'won', 'lost'].includes(tender.status) && (
+      {(['go', 'submitted', 'won', 'lost'].includes(tender.status) || requests.length > 0) && (
         <div className="card">
           <h2>Tender fee, EMD and PBG</h2>
           {requests.length === 0 ? <p className="muted">No requests yet.</p> : (
@@ -389,7 +389,7 @@ export default function TenderDetail() {
               </tbody>
             </table>
           )}
-          {perms.requestFunds && tender.status === 'go' && <RequestForm tender={tender} existing={requests} onDone={load} />}
+          {perms.requestFunds && ['go', 'submitted', 'won'].includes(tender.status) && <RequestForm tender={tender} existing={requests} onDone={load} />}
         </div>
       )}
 
