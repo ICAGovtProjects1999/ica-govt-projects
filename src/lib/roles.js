@@ -50,7 +50,7 @@ const FIELD_OPS = ['dashboard', 'projects', 'centres', 'batches', 'trainers', 't
 export const ROLE_MODULES = {
   HO_ADMIN: MODULES.map((m) => m.key),
   BD: ['dashboard', 'tenders', 'reports', 'masterdata'],
-  ZONE_COMMANDER: ['tenders', 'partners', ...FIELD_OPS],
+  ZONE_COMMANDER: ['tenders', 'partners', 'billing', 'payments', 'audit', ...FIELD_OPS],
   STATE_COORDINATOR: FIELD_OPS,
   TC_CM: ['dashboard', 'centres', 'batches', 'trainers', 'trainees', 'attendance', 'assessments',
     'certificates', 'placements', 'handholding', 'flags', 'reports'],
@@ -59,7 +59,7 @@ export const ROLE_MODULES = {
   TC_TRAINER: ['dashboard', 'batches', 'attendance', 'assessments', 'flags'],
   TP_MIS: ['dashboard', 'centres', 'batches', 'trainees', 'attendance', 'flags', 'reports'],
   TP_PLACEMENT: ['dashboard', 'trainees', 'placements', 'handholding', 'flags', 'reports'],
-  AUDIT: ['dashboard', 'tenders', 'projects', 'partners', 'centres', 'batches', 'trainers', 'trainees',
+  AUDIT: ['dashboard', 'projects', 'partners', 'centres', 'batches', 'trainers', 'trainees',
     'attendance', 'assessments', 'certificates', 'placements', 'handholding', 'flags', 'audit', 'reports', 'masterdata'],
   ACCOUNTS: ['dashboard', 'tenders', 'projects', 'billing', 'flags', 'reports'],
   PAYMENT: ['dashboard', 'payments', 'flags', 'reports'],
