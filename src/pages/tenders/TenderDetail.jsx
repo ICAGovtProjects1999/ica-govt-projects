@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../../auth/context'
 import { formatDate, formatMoney } from '../../lib/format'
 import { db } from '../../lib/supabase'
-import { DOC_TYPES, REQUEST_KIND, TENDER_STATUS, deadlineFlag, tenderPermissions } from '../../lib/tenders'
+import { DOC_TYPES, REQUEST_KIND, REQUEST_STATUS, TENDER_STATUS, deadlineFlag, tenderPermissions } from '../../lib/tenders'
 
 const BUCKET = 'tender-docs'
 
@@ -96,13 +96,41 @@ function RequestForm({ tender, existing, onDone }) {
   )
 }
 
-function PaymentRow({ request, canRecord, onChange }) {
+function PaymentRow({ request, canEnter, canPay, onChange }) {
+  const [entryRef, setEntryRef] = useState('')
+  const [accountNote, setAccountNote] = useState('')
   const [paidOn, setPaidOn] = useState('')
   const [ref, setRef] = useState('')
   const [file, setFile] = useState(null)
-  const [note, setNote] = useState('')
+  const [payNote, setPayNote] = useState('')
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
+
+  async function step(patch) {
+    setError(null)
+    const { error: err } = await db.from('tender_payment_requests').update(patch).eq('id', request.id)
+    if (err) throw err
+    onChange()
+  }
+
+  async function markEntered(e) {
+    e.preventDefault()
+    setBusy(true)
+    try {
+      await step({ status: 'entered', entry_ref: entryRef, account_note: accountNote || null })
+    } catch (err) {
+      setError(err.message)
+    }
+    setBusy(false)
+  }
+
+  async function notRequired() {
+    try {
+      await step({ status: 'not_required' })
+    } catch (err) {
+      setError(err.message)
+    }
+  }
 
   async function markPaid(e) {
     e.preventDefault()
@@ -111,23 +139,13 @@ function PaymentRow({ request, canRecord, onChange }) {
     setBusy(true)
     try {
       const path = await uploadFile(request.tender_id, file)
-      const { error: err } = await db
-        .from('tender_payment_requests')
-        .update({ status: 'paid', paid_on: paidOn, reference_no: ref, proof_path: path, account_note: note || null })
-        .eq('id', request.id)
-      if (err) throw err
-      await db.from('tender_documents').insert({ tender_id: request.tender_id, doc_type: 'other', file_name: `${REQUEST_KIND[request.kind]} proof - ${file.name}`, storage_path: path })
+      await step({ status: 'paid', paid_on: paidOn, reference_no: ref, proof_path: path, payment_note: payNote || null })
+      await db.from('tender_documents').insert({ tender_id: request.tender_id, doc_type: 'other', file_name: `${REQUEST_KIND[request.kind]} payment proof - ${file.name}`, storage_path: path })
       onChange()
     } catch (err) {
       setError(err.message)
     }
     setBusy(false)
-  }
-
-  async function notRequired() {
-    const { error: err } = await db.from('tender_payment_requests').update({ status: 'not_required' }).eq('id', request.id)
-    if (err) setError(err.message)
-    else onChange()
   }
 
   return (
@@ -136,27 +154,39 @@ function PaymentRow({ request, canRecord, onChange }) {
       <td>{formatMoney(request.amount)}</td>
       <td>{formatDate(request.needed_by)}</td>
       <td>{request.instrument ?? '-'}</td>
-      <td><span className={`badge ${request.status}`}>{request.status.replace('_', ' ')}</span></td>
+      <td><span className={`badge ${request.status}`}>{REQUEST_STATUS[request.status]}</span></td>
       <td>
-        {request.status === 'paid' && (
-          <>
-            {formatDate(request.paid_on)}, ref {request.reference_no}{' '}
-            <button type="button" className="link" onClick={() => openFile(request.proof_path)}>proof</button>
-          </>
-        )}
-        {request.status === 'requested' && request.request_note && <span className="muted">{request.request_note}</span>}
-        {request.status === 'requested' && canRecord && (
-          <form onSubmit={markPaid}>
-            {error && <p className="error">{error}</p>}
-            <label>Date paid<input type="date" required value={paidOn} onChange={(e) => setPaidOn(e.target.value)} /></label>
-            <label>UTR / DD / BG number<input required value={ref} onChange={(e) => setRef(e.target.value)} /></label>
-            <label>Proof<input type="file" required onChange={(e) => setFile(e.target.files[0] ?? null)} /></label>
-            <label>Note<input value={note} onChange={(e) => setNote(e.target.value)} /></label>
+        {error && <p className="error">{error}</p>}
+        {request.request_note && request.status === 'requested' && <p className="muted">{request.request_note}</p>}
+        {request.status === 'requested' && canEnter && (
+          <form onSubmit={markEntered}>
+            <label>Accounts entry reference<input required value={entryRef} onChange={(e) => setEntryRef(e.target.value)} /></label>
+            <label>Note for Payment team<input value={accountNote} onChange={(e) => setAccountNote(e.target.value)} /></label>
             <div className="actions">
-              <button type="submit" disabled={busy}>{busy ? 'Saving...' : 'Mark paid'}</button>
+              <button type="submit" disabled={busy}>Mark entered</button>
               <button type="button" className="secondary" onClick={notRequired}>Not required</button>
             </div>
           </form>
+        )}
+        {request.status === 'requested' && !canEnter && <span className="muted">Waiting for Accounts entry</span>}
+        {['entered', 'paid'].includes(request.status) && (
+          <p>Accounts entry {request.entry_ref} on {formatDate(request.entered_on)}{request.account_note ? ` - ${request.account_note}` : ''}</p>
+        )}
+        {request.status === 'entered' && canPay && (
+          <form onSubmit={markPaid}>
+            <label>Date paid<input type="date" required value={paidOn} onChange={(e) => setPaidOn(e.target.value)} /></label>
+            <label>UTR / DD / BG number<input required value={ref} onChange={(e) => setRef(e.target.value)} /></label>
+            <label>Proof of payment<input type="file" required onChange={(e) => setFile(e.target.files[0] ?? null)} /></label>
+            <label>Note<input value={payNote} onChange={(e) => setPayNote(e.target.value)} /></label>
+            <div className="actions"><button type="submit" disabled={busy}>{busy ? 'Saving...' : 'Mark paid'}</button></div>
+          </form>
+        )}
+        {request.status === 'entered' && !canPay && <span className="muted">Waiting for the Payment team</span>}
+        {request.status === 'paid' && (
+          <p>
+            Paid on {formatDate(request.paid_on)}, ref {request.reference_no}{' '}
+            <button type="button" className="link" onClick={() => openFile(request.proof_path)}>proof</button>
+          </p>
         )}
       </td>
     </tr>
@@ -263,7 +293,7 @@ export default function TenderDetail() {
 
   const st = TENDER_STATUS[tender.status]
   const flag = deadlineFlag(tender)
-  const openRequests = requests.filter((r) => r.status === 'requested').length
+  const openRequests = requests.filter((r) => ['requested', 'entered'].includes(r.status)).length
   const live = ['identified', 'go', 'submitted'].includes(tender.status)
 
   return (
@@ -314,9 +344,9 @@ export default function TenderDetail() {
           <h2>Tender fee, EMD and PBG</h2>
           {requests.length === 0 ? <p className="muted">No requests yet.</p> : (
             <table>
-              <thead><tr><th>For</th><th>Amount</th><th>Needed by</th><th>Instrument</th><th>Status</th><th>Accounts</th></tr></thead>
+              <thead><tr><th>For</th><th>Amount</th><th>Needed by</th><th>Instrument</th><th>Status</th><th>Progress</th></tr></thead>
               <tbody>
-                {requests.map((r) => <PaymentRow key={r.id} request={r} canRecord={perms.recordPayment} onChange={load} />)}
+                {requests.map((r) => <PaymentRow key={r.id} request={r} canEnter={perms.recordEntry} canPay={perms.recordPayment} onChange={load} />)}
               </tbody>
             </table>
           )}
@@ -328,7 +358,7 @@ export default function TenderDetail() {
 
       <div className="actions">
         {perms.submit && tender.status === 'go' && (
-          <button type="button" disabled={openRequests > 0} title={openRequests > 0 ? 'Accounts must complete the open requests first' : ''} onClick={() => move('submitted')}>
+          <button type="button" disabled={openRequests > 0} title={openRequests > 0 ? 'Accounts and the Payment team must complete the open requests first' : ''} onClick={() => move('submitted')}>
             Mark bid submitted
           </button>
         )}
@@ -343,7 +373,7 @@ export default function TenderDetail() {
         )}
       </div>
       {openRequests > 0 && tender.status === 'go' && perms.submit && (
-        <p className="muted">The bid can be marked submitted after Accounts completes {openRequests} open request{openRequests === 1 ? '' : 's'}.</p>
+        <p className="muted">The bid can be marked submitted after Accounts and the Payment team complete {openRequests} open request{openRequests === 1 ? '' : 's'}.</p>
       )}
     </div>
   )

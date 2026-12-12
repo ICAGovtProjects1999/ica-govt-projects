@@ -63,19 +63,30 @@ select 'T1', status, decided_by is not null as has_decider from tenders where te
 \echo '--- AVP raises EMD and fee requests (expect ok)'
 insert into tender_payment_requests(tender_id,kind,amount) select id,'emd',50000 from tenders where tender_ref='T1';
 insert into tender_payment_requests(tender_id,kind,amount) select id,'tender_fee',1000 from tenders where tender_ref='T1';
-\echo '--- AVP cannot mark a request paid (expect 0 rows)'
-update tender_payment_requests set status='paid' where kind='emd';
+\echo '--- AVP cannot change request status (expect 0 rows)'
+update tender_payment_requests set status='entered' where kind='emd';
 \echo '--- Submit blocked while requests open (expect error)'
 update tenders set status='submitted' where tender_ref='T1';
-\echo '--- Accounts paid without proof (expect error)'
+\echo '--- Accounts: entry without reference (expect error)'
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000b4');
-update tender_payment_requests set status='paid', paid_on=current_date where kind='emd';
+update tender_payment_requests set status='entered' where kind='emd';
+\echo '--- Accounts cannot mark paid (expect error: only Payment pays)'
+update tender_payment_requests set status='paid', paid_on=current_date, reference_no='U', proof_path='x' where kind='emd';
 \echo '--- Accounts changes amount (expect error)'
 update tender_payment_requests set amount=1 where kind='emd';
-\echo '--- Accounts marks both paid with proof (expect ok)'
-update tender_payment_requests set status='paid', paid_on=current_date, reference_no='UTR1', proof_path='x/proof.pdf' where kind='emd';
+\echo '--- Accounts enters EMD, fee not required (expect ok)'
+update tender_payment_requests set status='entered', entry_ref='ACC-1' where kind='emd';
 update tender_payment_requests set status='not_required' where kind='tender_fee';
-select kind, status, recorded_by is not null as recorded from tender_payment_requests order by kind;
+\echo '--- Submit still blocked: EMD entered but not paid (expect error)'
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000b2');
+update tenders set status='submitted' where tender_ref='T1';
+\echo '--- Payment: paid without proof (expect error), then with proof (expect ok)'
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000b8');
+update tender_payment_requests set status='paid', paid_on=current_date where kind='emd';
+update tender_payment_requests set status='paid', paid_on=current_date, reference_no='UTR1', proof_path='x/proof.pdf' where kind='emd';
+\echo '--- Payment cannot pay an item Accounts marked not required (expect error)'
+update tender_payment_requests set status='paid', paid_on=current_date, reference_no='U2', proof_path='y' where kind='tender_fee';
+select kind, status, entered_by is not null as entered, paid_by is not null as paid from tender_payment_requests order by kind;
 \echo '--- AVP submits (expect ok), then BD records won'
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000b2');
 update tenders set status='submitted' where tender_ref='T1';

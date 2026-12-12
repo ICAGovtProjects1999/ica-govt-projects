@@ -44,7 +44,8 @@ create index tenders_status_idx on public.tenders (status);
 create index tenders_state_idx  on public.tenders (state_id);
 create index tenders_last_date_idx on public.tenders (last_date);
 
--- Tender fee / EMD / PBG requests raised by the AVP, fulfilled by Accounts.
+-- Tender fee / EMD / PBG requests: the AVP requests, Accounts makes the entry, then the Payment
+-- team makes the payment and records the transaction with the proof documents.
 create table public.tender_payment_requests (
   id           uuid primary key default gen_random_uuid(),
   tender_id    uuid not null references public.tenders(id) on delete restrict,
@@ -53,13 +54,17 @@ create table public.tender_payment_requests (
   needed_by    date,
   instrument   text,                            -- online, DD, bank guarantee, etc.
   request_note text,
-  status       text not null default 'requested' check (status in ('requested','paid','not_required')),
-  paid_on      date,
-  reference_no text,                            -- UTR / DD / BG number
-  proof_path   text,                            -- file in the tender-docs bucket
+  status       text not null default 'requested' check (status in ('requested','entered','paid','not_required')),
+  entry_ref    text,                            -- Accounts' entry / voucher number
+  entered_on   date,
+  entered_by   uuid references public.profiles(id),
   account_note text,
+  paid_on      date,
+  reference_no text,                            -- UTR / DD / BG number from the Payment team
+  proof_path   text,                            -- file in the tender-docs bucket
+  payment_note text,
+  paid_by      uuid references public.profiles(id),
   requested_by uuid not null default auth.uid() references public.profiles(id),
-  recorded_by  uuid references public.profiles(id),
   created_at   timestamptz not null default now(),
   updated_at   timestamptz not null default now(),
   constraint one_request_per_kind unique (tender_id, kind)
@@ -137,8 +142,8 @@ create policy tpr_insert on public.tender_payment_requests
 
 create policy tpr_update on public.tender_payment_requests
   for update to authenticated
-  using (app.has_any_role(array['HO_ADMIN','ACCOUNTS']))
-  with check (app.has_any_role(array['HO_ADMIN','ACCOUNTS']));
+  using (app.has_any_role(array['HO_ADMIN','ACCOUNTS','PAYMENT']))
+  with check (app.has_any_role(array['HO_ADMIN','ACCOUNTS','PAYMENT']));
 
 create policy tdoc_read on public.tender_documents
   for select to authenticated using (app.can_see_tender(tender_id));
@@ -147,7 +152,7 @@ create policy tdoc_insert on public.tender_documents
   for insert to authenticated
   with check (
     app.can_see_tender(tender_id)
-    and app.has_any_role(array['HO_ADMIN','BD','ZONE_COMMANDER','ACCOUNTS'])
+    and app.has_any_role(array['HO_ADMIN','BD','ZONE_COMMANDER','ACCOUNTS','PAYMENT'])
   );
 
 -- ------------------------------------------------------------------ guards
@@ -188,7 +193,7 @@ begin
     elsif new.status = 'submitted' then
       if old.status <> 'go' then raise exception 'Only a tender marked go can be submitted'; end if;
       if not (v_admin or v_avp) then raise exception 'Only the AVP submits the bid'; end if;
-      if exists (select 1 from public.tender_payment_requests r where r.tender_id = new.id and r.status = 'requested') then
+      if exists (select 1 from public.tender_payment_requests r where r.tender_id = new.id and r.status in ('requested','entered')) then
         raise exception 'Bid cannot be submitted while a tender fee, EMD or PBG request is still open';
       end if;
       new.submitted_at := now();
@@ -207,25 +212,43 @@ $$;
 create trigger tenders_guard_trg before update on public.tenders
   for each row execute function app.tenders_guard();
 
--- Accounts must supply the proof before a request can be marked paid, and cannot change what was asked for.
+-- Request steps: Accounts moves requested -> entered (with its entry reference) or not_required;
+-- the Payment team moves entered -> paid (with date, UTR / DD / BG number and proof). Nobody but
+-- HO Admin can change what the AVP asked for or skip a step.
 create or replace function app.tpr_guard()
 returns trigger
 language plpgsql
 security definer
 set search_path = public
 as $$
+declare
+  v_admin boolean := app.is_admin();
 begin
   if (new.tender_id, new.kind, new.amount, new.requested_by) is distinct from (old.tender_id, old.kind, old.amount, old.requested_by)
-     and not app.is_admin() then
-    raise exception 'Accounts cannot change what the AVP requested';
+     and not v_admin then
+    raise exception 'Only the AVP request can set what is asked for';
   end if;
-  if new.status = 'paid' then
+
+  if new.status is not distinct from old.status then
+    if not v_admin then raise exception 'Change the status to record a step'; end if;
+    return new;
+  end if;
+
+  if old.status = 'requested' and new.status in ('entered','not_required') then
+    if not (v_admin or app.has_role('ACCOUNTS')) then raise exception 'Only Accounts makes the entry'; end if;
+    if new.status = 'entered' then
+      if coalesce(new.entry_ref,'') = '' then raise exception 'Accounts entry reference is required'; end if;
+      new.entered_on := coalesce(new.entered_on, current_date);
+    end if;
+    new.entered_by := auth.uid();
+  elsif old.status = 'entered' and new.status = 'paid' then
+    if not (v_admin or app.has_role('PAYMENT')) then raise exception 'Only the Payment team makes the payment'; end if;
     if new.paid_on is null or coalesce(new.reference_no,'') = '' or coalesce(new.proof_path,'') = '' then
       raise exception 'Date paid, reference number and proof document are required';
     end if;
-  end if;
-  if new.status <> old.status then
-    new.recorded_by := auth.uid();
+    new.paid_by := auth.uid();
+  elsif not v_admin then
+    raise exception 'Invalid step: % to %', old.status, new.status;
   end if;
   return new;
 end;

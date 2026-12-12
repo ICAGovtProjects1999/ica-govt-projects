@@ -25,5 +25,5 @@ create policy tender_docs_insert on storage.objects
   with check (
     bucket_id = 'tender-docs'
     and app.can_see_tender(app.tender_id_from_path(name))
-    and app.has_any_role(array['HO_ADMIN','BD','ZONE_COMMANDER','ACCOUNTS'])
+    and app.has_any_role(array['HO_ADMIN','BD','ZONE_COMMANDER','ACCOUNTS','PAYMENT'])
   );

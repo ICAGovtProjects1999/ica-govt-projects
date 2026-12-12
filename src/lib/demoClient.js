@@ -71,8 +71,9 @@ const tables = {
     tender(5, { tender_ref: 'WBSCVT/2026/31', title: 'West Bengal weaver training', department: 'WB State Council for Vocational Training', state_id: stateId('WB'), status: 'won', last_date: iso(-40), project_value: 21000000, decided_by: 'avp-3', decided_at: new Date().toISOString(), submitted_at: new Date().toISOString() }),
   ],
   tender_payment_requests: [
-    { id: 'r-1', tender_id: 't-2', kind: 'emd', amount: 640000, needed_by: iso(4), instrument: 'Bank guarantee', request_note: 'Please arrange before the weekend', status: 'requested', paid_on: null, reference_no: null, proof_path: null, account_note: null, requested_by: 'avp-1', recorded_by: null, created_at: new Date().toISOString() },
-    { id: 'r-2', tender_id: 't-2', kind: 'tender_fee', amount: 5900, needed_by: iso(4), instrument: 'Online', request_note: null, status: 'paid', paid_on: iso(-1), reference_no: 'UTR2026120100123', proof_path: 'demo/fee-proof.pdf', account_note: null, requested_by: 'avp-1', recorded_by: 'demo-acc', created_at: new Date().toISOString() },
+    { id: 'r-1', tender_id: 't-2', kind: 'emd', amount: 640000, needed_by: iso(4), instrument: 'Bank guarantee', request_note: 'Please arrange before the weekend', status: 'requested', entry_ref: null, entered_on: null, paid_on: null, reference_no: null, proof_path: null, account_note: null, requested_by: 'avp-1', created_at: new Date().toISOString() },
+    { id: 'r-2', tender_id: 't-2', kind: 'tender_fee', amount: 5900, needed_by: iso(4), instrument: 'Online', request_note: null, status: 'paid', entry_ref: 'ACC/2026/0412', entered_on: iso(-2), account_note: null, paid_on: iso(-1), reference_no: 'UTR2026120100123', proof_path: 'demo/fee-proof.pdf', requested_by: 'avp-1', created_at: new Date().toISOString() },
+    { id: 'r-3', tender_id: 't-2', kind: 'pbg', amount: 300000, needed_by: iso(5), instrument: 'Bank guarantee', request_note: null, status: 'entered', entry_ref: 'ACC/2026/0419', entered_on: iso(0), account_note: 'Approved by Finance, please release', paid_on: null, reference_no: null, proof_path: null, requested_by: 'avp-1', created_at: new Date().toISOString() },
   ],
   tender_documents: [
     { id: 'd-1', tender_id: 't-2', doc_type: 'tender_notice', file_name: 'KSDC tender notice.pdf', storage_path: 'demo/notice.pdf', uploaded_by: 'demo-bd', uploaded_at: new Date().toISOString() },
@@ -136,7 +137,7 @@ function guardTenderUpdate(row, patch) {
     } else if (patch.status === 'submitted') {
       if (row.status !== 'go') return 'Only a tender marked go can be submitted'
       if (!isAvp()) return 'Only the AVP submits the bid'
-      if (tables.tender_payment_requests.some((r) => r.tender_id === row.id && r.status === 'requested')) return 'Bid cannot be submitted while a tender fee, EMD or PBG request is still open'
+      if (tables.tender_payment_requests.some((r) => r.tender_id === row.id && ['requested', 'entered'].includes(r.status))) return 'Bid cannot be submitted while a tender fee, EMD or PBG request is still open'
     } else if (['won', 'lost'].includes(patch.status)) {
       if (row.status !== 'submitted') return 'Only a submitted bid can be won or lost'
       if (!(isAvp() || has('BD'))) return 'Not allowed'
@@ -202,8 +203,15 @@ class Query {
             if (this.payload.status === 'submitted') this.payload.submitted_at = new Date().toISOString()
           }
         } else if (t === 'tender_payment_requests') {
-          if (!(isAdmin() || has('ACCOUNTS'))) return fail('Only Accounts can record the payment')
-          if (this.payload.status === 'paid' && !(this.payload.paid_on && this.payload.reference_no && this.payload.proof_path)) problem = 'Date paid, reference number and proof document are required'
+          const to = this.payload.status
+          if (row.status === 'requested' && ['entered', 'not_required'].includes(to)) {
+            if (!(isAdmin() || has('ACCOUNTS'))) problem = 'Only Accounts makes the entry'
+            else if (to === 'entered' && !this.payload.entry_ref) problem = 'Accounts entry reference is required'
+            else if (to === 'entered') this.payload.entered_on = iso(0)
+          } else if (row.status === 'entered' && to === 'paid') {
+            if (!(isAdmin() || has('PAYMENT'))) problem = 'Only the Payment team makes the payment'
+            else if (!(this.payload.paid_on && this.payload.reference_no && this.payload.proof_path)) problem = 'Date paid, reference number and proof document are required'
+          } else problem = `Invalid step: ${row.status} to ${to}`
         }
         if (problem) return fail(problem)
       }

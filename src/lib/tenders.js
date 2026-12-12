@@ -10,6 +10,13 @@ export const TENDER_STATUS = {
   cancelled: { label: 'Cancelled', note: '' },
 }
 
+export const REQUEST_STATUS = {
+  requested: 'Requested',
+  entered: 'Entered by Accounts',
+  paid: 'Paid',
+  not_required: 'Not required',
+}
+
 export const REQUEST_KIND = { tender_fee: 'Tender fee', emd: 'EMD', pbg: 'PBG' }
 
 export const DOC_TYPES = {
@@ -48,7 +55,8 @@ export function tenderPermissions(roles) {
     submit: admin || avp,
     outcome: admin || bd || avp,
     requestFunds: admin || avp,
-    recordPayment: admin || has('ACCOUNTS'),
-    upload: admin || bd || avp || has('ACCOUNTS'),
+    recordEntry: admin || has('ACCOUNTS'),
+    recordPayment: admin || has('PAYMENT'),
+    upload: admin || bd || avp || has('ACCOUNTS') || has('PAYMENT'),
   }
 }
