@@ -8,7 +8,7 @@ const EMPTY = {
   payment_terms: '', corrigendum: '', source_url: '', notes: '', assigned_to: '',
 }
 // Fields the BD team must fill before a tender can be saved.
-const REQUIRED = ['tender_ref', 'title', 'department', 'state_id', 'scheme_id', 'published_date', 'last_date', 'project_value', 'submission_mode']
+const REQUIRED = ['tender_ref', 'title', 'department', 'state_id', 'scheme_id', 'assigned_to', 'published_date', 'last_date', 'submission_time', 'submission_mode', 'payment_terms']
 const NUMBERS = ['project_value', 'emd_amount', 'tender_fee', 'pbg_percent', 'pbg_amount']
 
 function clean(form) {
@@ -138,9 +138,9 @@ export default function TenderForm() {
           </select>
         </label>
         <label>
-          AVP to decide
-          <select value={form.assigned_to} onChange={set('assigned_to')}>
-            <option value="">Any AVP of the state's zone</option>
+          <span className="req">AVP to decide</span>
+          <select value={form.assigned_to} onChange={set('assigned_to')} required>
+            <option value="">Select the AVP</option>
             {avps.map((a) => <option key={a.id} value={a.id}>{a.full_name}</option>)}
           </select>
         </label>
@@ -170,7 +170,7 @@ export default function TenderForm() {
         </label>
         {field('source_url', 'Tender link', { type: 'url' })}
       </div>
-      <label>Payment terms<textarea rows={2} value={form.payment_terms} onChange={set('payment_terms')} /></label>
+      <label><span className="req">Payment terms</span><textarea rows={2} required value={form.payment_terms} onChange={set('payment_terms')} /></label>
       <label>Corrigendum<textarea rows={2} value={form.corrigendum} onChange={set('corrigendum')} /></label>
       <label>Notes<textarea rows={2} value={form.notes} onChange={set('notes')} /></label>
       <div className="actions">
