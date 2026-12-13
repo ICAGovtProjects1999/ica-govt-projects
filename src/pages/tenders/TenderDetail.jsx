@@ -307,16 +307,19 @@ export default function TenderDetail() {
   const [tender, setTender] = useState(null)
   const [requests, setRequests] = useState([])
   const [docs, setDocs] = useState([])
+  const [project, setProject] = useState(null)
   const [note, setNote] = useState('')
   const [error, setError] = useState(null)
   const [loading, setLoading] = useState(Boolean(db))
 
   const load = useCallback(async () => {
-    const [t, r, d] = await Promise.all([
+    const [t, r, d, pr] = await Promise.all([
       db.from('tenders').select('*, states(name), schemes(name)').eq('id', id).maybeSingle(),
       db.from('tender_payment_requests').select('*').eq('tender_id', id).order('created_at'),
       db.from('tender_documents').select('*').eq('tender_id', id).order('uploaded_at', { ascending: false }),
+      db.from('projects').select('id, code, name').eq('tender_id', id).maybeSingle(),
     ])
+    setProject(pr.data)
     setTender(t.data)
     setRequests(r.data ?? [])
     setDocs(d.data ?? [])
@@ -408,6 +411,18 @@ export default function TenderDetail() {
       )}
 
       <Documents tender={tender} docs={docs} canUpload={perms.upload && tender.status !== 'cancelled'} onChange={load} />
+
+      {tender.status === 'won' && roles.includes('ZONE_COMMANDER') && (
+        <div className="card">
+          <h2>Next step</h2>
+          {project ? <p>Project created: <Link to={`/projects/${project.id}`}>{project.code} - {project.name}</Link></p> : (
+            <>
+              <p className="muted">This tender is won. Create the project from it; the name, scheme, state, department, value and payment terms are filled in for you.</p>
+              <button type="button" onClick={() => navigate(`/projects/new?tender=${tender.id}`)}>Create project</button>
+            </>
+          )}
+        </div>
+      )}
 
       <div className="actions">
         {perms.submit && tender.status === 'go' && (

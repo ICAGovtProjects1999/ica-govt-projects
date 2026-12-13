@@ -7,10 +7,11 @@ const KIND_LABEL = {
   decision_needed: 'Decision needed',
   accounts_action: 'Accounts action',
   payment_action: 'Payment action',
+  approval_needed: 'Approval needed',
   action: 'Action',
   info: 'Update',
 }
-const URGENT = ['decision_needed', 'accounts_action', 'payment_action', 'action']
+const URGENT = ['approval_needed', 'decision_needed', 'accounts_action', 'payment_action', 'action']
 
 export default function Notifications() {
   const navigate = useNavigate()
@@ -36,7 +37,8 @@ export default function Notifications() {
 
   async function open(n) {
     if (!n.read_at) await db.from('notifications').update({ read_at: new Date().toISOString() }).eq('id', n.id)
-    if (n.tender_id) navigate(`/tenders/${n.tender_id}`)
+    if (n.project_id) navigate(`/projects/${n.project_id}`)
+    else if (n.tender_id) navigate(`/tenders/${n.tender_id}`)
     else load()
   }
 

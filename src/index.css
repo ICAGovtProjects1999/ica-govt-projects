@@ -71,3 +71,12 @@ tr.lost { background: #fff5f4; }
 .unread td { font-weight: 600; }
 .req::after { content: ' *'; color: #b42318; }
 label.inline { display: flex; align-items: center; gap: 6px; margin: 0; font-weight: 400; } label.inline input { width: auto; margin: 0; }
+.badge.draft { background: #e4e8ee; }
+.badge.pending_approval { background: #fef0c7; }
+.badge.active { background: #d1fadf; }
+.badge.closed { background: #e4e8ee; color: #5f6b7a; }
+.error-text { color: #b42318; }
+.checklist { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 8px 0; }
+label.inline input[type="checkbox"] { width: auto; margin-right: 6px; }
+ul.plain { list-style: none; padding: 0; margin: 8px 0; }
+ul.plain li { padding: 4px 0; }

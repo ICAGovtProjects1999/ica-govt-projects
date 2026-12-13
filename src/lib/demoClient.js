@@ -81,6 +81,16 @@ const tables = {
     { id: 'n-2', user_id: 'ACCOUNTS', tender_id: 't-2', kind: 'accounts_action', message: 'EMD of Rs 640000 for KSDC/2026/221 - Skill training for artisans, Karnataka needs your entry.', created_at: new Date().toISOString(), read_at: null },
     { id: 'n-3', user_id: 'PAYMENT', tender_id: 't-2', kind: 'payment_action', message: 'Please pay PBG of Rs 300000 for KSDC/2026/221 - Skill training for artisans, Karnataka. Accounts entry: ACC/2026/0419.', created_at: new Date().toISOString(), read_at: null },
   ],
+  training_partners: [
+    { id: 'tp-1', name: 'Shree Skill Academy', is_active: true },
+    { id: 'tp-2', name: 'Bharat Vocational Trust', is_active: true },
+    { id: 'tp-3', name: 'Udyam Training Services', is_active: true },
+  ],
+  projects: [],
+  project_states: [],
+  project_milestones: [],
+  project_tps: [],
+  project_documents: [],
   tender_documents: [
     { id: 'd-1', tender_id: 't-2', doc_type: 'tender_notice', doc_name: null, file_name: 'KSDC tender notice.pdf', storage_path: 'demo/notice.pdf', uploaded_by: 'demo-bd', uploaded_at: new Date().toISOString() },
   ],
@@ -90,6 +100,9 @@ const RELATIONS = {
   tenders: { states: { fk: 'state_id', table: 'states' }, schemes: { fk: 'scheme_id', table: 'schemes' } },
   states: { zones: { fk: 'zone_id', table: 'zones' } },
   tender_payment_requests: { tenders: { fk: 'tender_id', table: 'tenders' } },
+  projects: { schemes: { fk: 'scheme_id', table: 'schemes' }, tenders: { fk: 'tender_id', table: 'tenders' } },
+  project_states: { states: { fk: 'state_id', table: 'states' } },
+  project_tps: { training_partners: { fk: 'tp_id', table: 'training_partners' } },
 }
 
 const files = new Map()
@@ -168,6 +181,91 @@ function guardTenderUpdate(row, patch) {
   return null
 }
 
+// ---- Project rules (demo copy of database/010_projects.sql) ----
+const PROJECT_CHILDREN = ['project_states', 'project_milestones', 'project_tps']
+const projectById = (id) => tables.projects.find((p) => p.id === id)
+const projectLabel = (p) => `${p.code} - ${p.name}`
+
+export function projectMissing(projectId) {
+  const p = projectById(projectId)
+  const out = []
+  if (!p.work_order_no || !p.work_order_date) out.push('work order number and date')
+  if (!p.start_date || !p.end_date) out.push('start and end dates')
+  if (!tables.project_states.some((r) => r.project_id === projectId && Number(r.target) > 0)) out.push('at least one state with a target')
+  const pct = tables.project_milestones.filter((r) => r.project_id === projectId).reduce((a, r) => a + Number(r.percent), 0)
+  if (pct !== 100) out.push(`billing milestones adding up to 100 percent (now ${pct})`)
+  if (!tables.project_tps.some((r) => r.project_id === projectId)) out.push('at least one mapped training partner')
+  return out
+}
+
+function notifyProject(roles, projectId, kind, message) {
+  for (const role of roles) {
+    tables.notifications.unshift({ id: newId('n'), user_id: role, tender_id: null, project_id: projectId, kind, message, created_at: new Date().toISOString(), read_at: null })
+  }
+}
+
+function insertProject(row) {
+  if (!isAvp()) return fail('new row violates row-level security policy for table "projects"')
+  if (row.tender_id) {
+    const t = tables.tenders.find((x) => x.id === row.tender_id)
+    if (!t || t.status !== 'won') return fail('new row violates row-level security policy for table "projects"')
+    if (tables.projects.some((x) => x.tender_id === row.tender_id)) return fail('duplicate key value violates unique constraint "projects_tender_id_key"', '23505')
+  }
+  const scheme = tables.schemes.find((x) => x.id === row.scheme_id)
+  const n = String(tables.projects.length + 1).padStart(4, '0')
+  Object.assign(row, {
+    id: newId('p'), code: `PRJ-${scheme?.code ?? 'X'}-${new Date().getFullYear()}-${n}`, status: 'draft', created_by: demoRole,
+    approved_by: null, approved_at: null, approval_note: null, submitted_at: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+  })
+  return null
+}
+
+function guardProjectUpdate(row, patch) {
+  const detail = Object.keys(patch).filter((k) => !['status', 'approval_note', 'updated_at'].includes(k) && patch[k] !== row[k])
+  if (isAdmin() && detail.length) return 'HO Admin approves or returns a project but does not edit its details'
+  if (row.status !== 'draft' && detail.length) return 'A submitted project cannot be edited until it is returned'
+  if (!patch.status || patch.status === row.status) return isAvp() || isAdmin() ? null : 'Not allowed'
+  const to = patch.status
+  if (row.status === 'draft' && to === 'pending_approval') {
+    if (!isAvp()) return 'Only the AVP who created the project can submit it'
+    const missing = projectMissing(row.id)
+    if (missing.length) return `Project is not complete. Missing: ${missing.join('; ')}`
+    patch.submitted_at = new Date().toISOString()
+    patch.approval_note = null
+  } else if (row.status === 'pending_approval' && to === 'active') {
+    if (!isAdmin()) return 'Only HO Admin can approve a project'
+    if (row.created_by === demoRole) return 'A project cannot be approved by the person who created it'
+    patch.approved_by = demoRole
+    patch.approved_at = new Date().toISOString()
+  } else if (row.status === 'pending_approval' && to === 'draft') {
+    if (!isAdmin()) return 'Only HO Admin can return a project'
+    if (!patch.approval_note) return 'Give a reason when returning a project'
+  } else if (row.status === 'active' && to === 'closed') {
+    if (!isAdmin()) return 'Only HO Admin can close a project'
+  } else return `Invalid status change: ${row.status} to ${to}`
+  return null
+}
+
+function afterProjectStatus(row, before) {
+  if (row.status === before) return
+  const lab = projectLabel(row)
+  if (row.status === 'pending_approval') notifyProject(['HO_ADMIN'], row.id, 'approval_needed', `Project ${lab} is waiting for your approval.`)
+  if (row.status === 'active') {
+    notifyProject(['ZONE_COMMANDER'], row.id, 'info', `Project approved: ${lab}.`)
+    notifyProject(['ACCOUNTS', 'BD'], row.id, 'info', `Project approved: ${lab}. Billing milestones are now set.`)
+  }
+  if (row.status === 'draft') notifyProject(['ZONE_COMMANDER'], row.id, 'action', `Project returned: ${lab}. Reason: ${row.approval_note ?? '-'}`)
+  if (row.status === 'closed') notifyProject(['ACCOUNTS'], row.id, 'info', `Project closed: ${lab}.`)
+}
+
+// Children (states, milestones, partners) can be changed by the AVP only while the project is a draft
+// (partners also while active).
+function childAllowed(table, projectId) {
+  const p = projectById(projectId)
+  if (!p || !isAvp()) return false
+  return table === 'project_tps' ? ['draft', 'active'].includes(p.status) : p.status === 'draft'
+}
+
 class Query {
   constructor(table) {
     this.table = table
@@ -181,6 +279,7 @@ class Query {
   select(str = '*') { this.sel = str; this._selected = true; return this }
   insert(payload) { this.op = 'insert'; this.payload = payload; return this }
   update(payload) { this.op = 'update'; this.payload = payload; return this }
+  delete() { this.op = 'delete'; return this }
   eq(col, val) { this.filters.push([col, val]); return this }
   is(col, val) { this.filters.push([col, val === null ? null : val]); return this }
   order(col, opts = {}) { this.order_ = { col, asc: opts.ascending !== false, nullsFirst: opts.nullsFirst }; return this }
@@ -209,6 +308,16 @@ class Query {
           if (tables.tender_payment_requests.some((x) => x.tender_id === row.tender_id && x.kind === row.kind)) return fail('duplicate key value violates unique constraint "one_request_per_kind"', '23505')
           Object.assign(row, { id: newId('r'), status: 'requested', requested_by: demoRole, created_at: new Date().toISOString() })
           notify(['ACCOUNTS'], row.tender_id, 'accounts_action', `${KIND_NAME[row.kind]} of Rs ${row.amount} for ${labelOf(tables.tenders.find((x) => x.id === row.tender_id))} needs your entry.`)
+        } else if (t === 'projects') {
+          const problem = insertProject(row)
+          if (problem) return problem
+        } else if (PROJECT_CHILDREN.includes(t)) {
+          if (!childAllowed(t, row.project_id)) return fail(`new row violates row-level security policy for table "${t}"`)
+          if (t === 'project_milestones' && !(Number(row.percent) > 0 && Number(row.percent) <= 100)) return fail('new row violates check constraint "project_milestones_percent_check"')
+          row.id = newId(t)
+        } else if (t === 'project_documents') {
+          if (!(isAvp() || has('ACCOUNTS'))) return fail('new row violates row-level security policy for table "project_documents"')
+          Object.assign(row, { id: newId('d'), uploaded_by: demoRole, uploaded_at: new Date().toISOString() })
         } else if (t === 'tender_documents') {
           Object.assign(row, { id: newId('d'), uploaded_by: demoRole, uploaded_at: new Date().toISOString() })
         } else if (t === 'schemes') {
@@ -231,6 +340,8 @@ class Query {
             if (['go', 'no_go'].includes(this.payload.status)) Object.assign(this.payload, { decided_by: demoRole, decided_at: new Date().toISOString() })
             if (this.payload.status === 'submitted') this.payload.submitted_at = new Date().toISOString()
           }
+        } else if (t === 'projects') {
+          problem = guardProjectUpdate(row, this.payload)
         } else if (t === 'schemes') {
           if (!isAdmin()) return fail('Only HO Admin can change schemes')
         } else if (t === 'tender_payment_requests') {
@@ -249,6 +360,7 @@ class Query {
       for (const row of rows) {
         const before = row.status
         Object.assign(row, this.payload, { updated_at: new Date().toISOString() })
+        if (t === 'projects') afterProjectStatus(row, before)
         if (t === 'tenders' && row.status !== before) {
           const lab = labelOf(row)
           if (row.status === 'go') notify(['BD'], row.id, 'info', `AVP decided to bid (Go): ${lab}. Please help prepare the bid.`)
@@ -272,6 +384,12 @@ class Query {
           }
         }
       }
+    } else if (this.op === 'delete') {
+      rows = visibleRows(t).filter(match)
+      if (!PROJECT_CHILDREN.includes(t)) return fail('Delete is not allowed')
+      for (const r of rows) if (!childAllowed(t, r.project_id)) return fail(`Not allowed to change ${t} now`)
+      tables[t] = tables[t].filter((r) => !rows.includes(r))
+      return { data: null, error: null }
     } else {
       rows = visibleRows(t).filter(match)
     }
