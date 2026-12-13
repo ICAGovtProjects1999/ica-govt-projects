@@ -65,16 +65,23 @@ select cost_per_candidate from project_job_roles;
 insert into project_allocations(project_id,dimension,category,target) select id,'gender','Female',250 from projects where name='GJ Project';
 \echo '--- invalid category (expect error)'
 insert into project_allocations(project_id,dimension,category,target) select id,'poverty','Rich',10 from projects where name='GJ Project';
-insert into project_tranches(project_id,seq,name,percent) select id,1,'Tranche 1',30 from projects where name='GJ Project';
+insert into project_tranches(project_id,seq,name,percent,milestone) select id,1,'Tranche 1',30,'Training completed' from projects where name='GJ Project';
 \echo '--- percent 0 (expect error)'
 insert into project_tranches(project_id,seq,name,percent) select id,9,'zero',0 from projects where name='GJ Project';
 insert into project_tranches(project_id,seq,name,percent) select id,2,'Tranche 2',60 from projects where name='GJ Project';
 insert into project_tps(project_id,tp_id) select p.id,:'tp1' from projects p where p.name='GJ Project';
+\echo '--- cap: state total 600 against master 500 (expect error); gender 250 + 300 > 500 (expect error)'
+insert into project_states(project_id,state_id,target) select id,(select id from states where code='MH'),200 from projects where name='GJ Project';
+insert into project_allocations(project_id,dimension,category,target) select id,'gender','Male',300 from projects where name='GJ Project';
+\echo '--- residential: tranches by component with a milestone'
+update projects set is_residential=true, residential_rate_per_day=500, residential_days=30 where name='GJ Project';
+insert into project_tranches(project_id,seq,name,percent,component,milestone) select id,1,'Residential 1',50,'residential','Residential stay completed' from projects where name='GJ Project';
 \echo '--- submit: states 400 of 500, gender 250 of 500, tranches 90 (expect error listing all three)'
 update projects set status='pending_approval' where name='GJ Project';
 update project_states set target=500;
 update project_allocations set target=500;
 update project_tranches set percent=70 where name='Tranche 2';
+insert into project_tranches(project_id,seq,name,percent,component,milestone) select id,2,'Residential 2',50,'residential',null from projects where name='GJ Project';
 \echo '--- submit complete project (expect ok)'
 update projects set status='pending_approval' where name='GJ Project';
 \echo '--- editing while waiting for approval (expect error / 0 rows)'

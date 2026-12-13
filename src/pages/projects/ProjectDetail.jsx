@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../../auth/context'
 import { formatDate, formatMoney } from '../../lib/format'
-import { PROJECT_DOC_TYPES, PROJECT_STATUS, SPLITS, costPerCandidate, missingItems, payableHours, projectPermissions, roleValue } from '../../lib/projects'
+import { PROJECT_DOC_TYPES, PROJECT_STATUS, SPLITS, costPerCandidate, missingItems, payableHours, projectPermissions, residentialCost, roleValue } from '../../lib/projects'
 import BillingPreview from './BillingPreview'
 import { db } from '../../lib/supabase'
 
@@ -184,6 +184,7 @@ export default function ProjectDetail() {
     ['Scheme', project.schemes?.name ?? '-'],
     ['Department / client', project.department ?? '-'],
     ['From tender', project.tenders ? <Link to={`/tenders/${project.tender_id}`}>{project.tenders.tender_ref} - {project.tenders.title}</Link> : 'Direct work order (no tender)'],
+    ['Project type', project.is_residential ? `Residential - ${formatMoney(project.residential_rate_per_day)} per candidate per day for ${project.residential_days} days = ${formatMoney(residentialCost(project))} per candidate` : 'Non-residential'],
     ['Master target', master > 0 ? `${master} candidates` : '-'],
     ['Project value', formatMoney(project.project_value)],
     ['Work order', project.work_order_no ? `${project.work_order_no} dated ${formatDate(project.work_order_date)}` : '-'],
@@ -272,15 +273,31 @@ export default function ProjectDetail() {
       </div>
 
       <div className="card">
-        <h2>Billing tranches</h2>
-        {tranches.length === 0 ? <p className="muted">No tranche added yet.</p> : (
-          <table>
-            <thead><tr><th>#</th><th>Tranche</th><th>% of batch billing</th></tr></thead>
-            <tbody>{tranches.map((m) => <tr key={m.id ?? m.seq}><td>{m.seq}</td><td>{m.name}</td><td>{m.percent}%</td></tr>)}</tbody>
-          </table>
-        )}
+        <h2>Payment tranches and milestones</h2>
+        {[['Training payment tranches', 'training'], ['Residential payment tranches', 'residential']]
+          .filter(([, c]) => c === 'training' || project.is_residential)
+          .map(([title, c]) => {
+            const rows = tranches.filter((m) => (m.component ?? 'training') === c)
+            return (
+              <div key={c}>
+                <h3>{title}</h3>
+                {rows.length === 0 ? <p className="muted">No tranche added yet.</p> : (
+                  <table>
+                    <thead><tr><th>#</th><th>Tranche</th><th>% of batch billing</th><th>Payment milestone</th></tr></thead>
+                    <tbody>{rows.map((m, i) => <tr key={m.id ?? `${c}${i}`}><td>{i + 1}</td><td>{m.name}</td><td>{m.percent}%</td><td>{m.milestone ?? '-'}</td></tr>)}</tbody>
+                  </table>
+                )}
+              </div>
+            )
+          })}
         <h3>Billing worked out for a batch</h3>
-        <BillingPreview jobRoles={jobRoles} tranches={tranches} nameOf={(r) => r.trades?.name ?? 'Job role'} />
+        <BillingPreview
+          jobRoles={jobRoles}
+          tranches={tranches.filter((m) => (m.component ?? 'training') === 'training')}
+          nameOf={(r) => r.trades?.name ?? 'Job role'}
+          residentialPerCandidate={residentialCost(project)}
+          residentialTranches={tranches.filter((m) => m.component === 'residential')}
+        />
       </div>
 
       <Partners project={project} mapped={mapped} allPartners={allPartners} canMap={perms.mapPartners} onChange={load} />

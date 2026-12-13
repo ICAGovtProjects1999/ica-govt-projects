@@ -25,6 +25,16 @@ export const SPLITS = [
   { key: 'poverty', label: 'BPL / APL-wise', categories: POVERTY },
 ]
 
+// Events that can make a payment tranche due. The batch and training centre stages are mapped to these
+// later, so Billing can raise the tranche for a batch when its centre reaches the milestone.
+export const MILESTONES = [
+  'Batch started', 'Attendance threshold met', 'Training completed', 'Assessment completed', 'Certification done',
+  'Placement achieved', 'Handholding completed', 'Residential stay completed',
+]
+
+// Residential cost per candidate = rate per day x number of days (zero for non-residential projects).
+export const residentialCost = (p) => (p?.is_residential ? Number(p.residential_rate_per_day || 0) * Number(p.residential_days || 0) : 0)
+
 export function projectPermissions(roles, project) {
   const avp = roles.includes('ZONE_COMMANDER')
   const admin = roles.includes('HO_ADMIN')
@@ -70,9 +80,14 @@ export function missingItems(project, { states = [], jobRoles = [], allocations 
       if (t > 0 && t !== master) out.push(`${dim}-wise targets adding up to the master target (now ${t} of ${master})`)
     }
   }
+  if (project.is_residential && (Number(project.residential_rate_per_day || 0) <= 0 || Number(project.residential_days || 0) <= 0)) out.push('residential rate per day and number of days')
   if (jobRoles.some((r) => payableHours(r) <= 0 || Number(r.rate_per_hour || 0) <= 0)) out.push('training hours and rate per hour for every job role')
-  const pct = round2(sum(tranches, 'percent'))
-  if (pct !== 100) out.push(`billing tranches adding up to 100 percent (now ${pct})`)
+  const pct = round2(sum(tranches.filter((t) => (t.component ?? 'training') === 'training'), 'percent'))
+  if (pct !== 100) out.push(`training payment tranches adding up to 100 percent (now ${pct})`)
+  if (project.is_residential) {
+    const rp = round2(sum(tranches.filter((t) => t.component === 'residential'), 'percent'))
+    if (rp !== 100) out.push(`residential payment tranches adding up to 100 percent (now ${rp})`)
+  }
   if (partners.length === 0) out.push('at least one mapped training partner')
   return out
 }

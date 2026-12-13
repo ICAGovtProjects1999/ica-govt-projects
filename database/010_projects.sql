@@ -15,6 +15,9 @@ alter table public.projects
   add column if not exists department     text,
   add column if not exists project_value  numeric(16,2) check (project_value is null or project_value >= 0),
   add column if not exists master_target integer check (master_target is null or master_target > 0),
+  add column if not exists is_residential boolean not null default false,
+  add column if not exists residential_rate_per_day numeric(10,2) check (residential_rate_per_day is null or residential_rate_per_day >= 0),
+  add column if not exists residential_days integer check (residential_days is null or residential_days >= 0),
   add column if not exists approval_note  text,
   add column if not exists submitted_at   timestamptz;
 
@@ -70,6 +73,8 @@ create table public.project_job_roles (
 );
 
 -- ---------------------------------------------------------- billing tranches
+-- Residential projects: the residential cost per candidate = residential_rate_per_day x residential_days,
+-- billed in its own tranches (component = 'residential').
 -- Batch billing = candidates in the batch x cost per candidate. It is paid in tranches, each a
 -- percentage of the batch billing (e.g. 30 / 30 / 40). Later the Billing module raises each tranche
 -- per batch and drives the invoice and receipt flags (7 / 15 days to invoice, 30 / 90 days to receive).
@@ -79,6 +84,12 @@ create table public.project_tranches (
   seq         integer not null default 1,
   name        text not null,
   percent     numeric(5,2) not null check (percent > 0 and percent <= 100),
+  -- Training and residential payments have different tranches; each component adds up to 100%.
+  component   text not null default 'training' check (component in ('training','residential')),
+  -- The payment milestone that makes this tranche due (e.g. 'Training completed'); null when not tied to one.
+  -- The batch and training centre stages are mapped to it later, so the Billing module can raise the tranche
+  -- for a batch when its centre reaches the milestone.
+  milestone   text,
   created_at  timestamptz not null default now()
 );
 create index project_tranches_project_idx on public.project_tranches (project_id);
@@ -135,12 +146,50 @@ begin
   if exists (select 1 from public.project_job_roles where project_id = p_project and (payable_hours <= 0 or rate_per_hour <= 0)) then
     v := array_append(v, 'training hours and rate per hour for every job role');
   end if;
-  select coalesce(sum(percent), 0) into v_pct from public.project_tranches where project_id = p_project;
-  if v_pct <> 100 then v := array_append(v, 'billing tranches adding up to 100 percent (now ' || v_pct || ')'); end if;
+  select coalesce(sum(percent), 0) into v_pct from public.project_tranches where project_id = p_project and component = 'training';
+  if v_pct <> 100 then v := array_append(v, 'training payment tranches adding up to 100 percent (now ' || v_pct || ')'); end if;
+  if p.is_residential then
+    if coalesce(p.residential_rate_per_day, 0) <= 0 or coalesce(p.residential_days, 0) <= 0 then
+      v := array_append(v, 'residential rate per day and number of days');
+    end if;
+    select coalesce(sum(percent), 0) into v_pct from public.project_tranches where project_id = p_project and component = 'residential';
+    if v_pct <> 100 then v := array_append(v, 'residential payment tranches adding up to 100 percent (now ' || v_pct || ')'); end if;
+  end if;
   if not exists (select 1 from public.project_tps where project_id = p_project) then v := array_append(v, 'at least one mapped training partner'); end if;
   return v;
 end;
 $$;
+
+-- ---------------------------------------------- a split can never pass the master target
+-- Whatever is entered for a state, job role, district, gender, caste category or BPL / APL cannot take that
+-- split above the master target. (It must still equal the master target before the project is submitted.)
+create or replace function app.project_cap_check()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare v_master integer; v_sum bigint; v_dim text;
+begin
+  select master_target into v_master from public.projects where id = new.project_id;
+  if v_master is null then
+    raise exception 'Enter the master target before allocating it';
+  end if;
+  if tg_table_name = 'project_states' then
+    select coalesce(sum(target), 0) into v_sum from public.project_states where project_id = new.project_id;
+    v_dim := 'State-wise';
+  elsif tg_table_name = 'project_job_roles' then
+    select coalesce(sum(target), 0) into v_sum from public.project_job_roles where project_id = new.project_id;
+    v_dim := 'Job role';
+  else
+    select coalesce(sum(target), 0) into v_sum from public.project_allocations where project_id = new.project_id and dimension = new.dimension;
+    v_dim := initcap(new.dimension) || '-wise';
+  end if;
+  if v_sum > v_master then
+    raise exception '% total (%) cannot be more than the master target (%)', v_dim, v_sum, v_master;
+  end if;
+  return null;
+end;
+$$;
+create trigger project_states_cap after insert or update on public.project_states for each row execute function app.project_cap_check();
+create trigger project_job_roles_cap after insert or update on public.project_job_roles for each row execute function app.project_cap_check();
+create trigger project_allocations_cap after insert or update on public.project_allocations for each row execute function app.project_cap_check();
 
 -- --------------------------------------------------------- status rules
 -- Workflow:

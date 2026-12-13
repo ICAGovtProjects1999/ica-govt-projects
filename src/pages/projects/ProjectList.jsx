@@ -20,7 +20,7 @@ export default function ProjectList() {
     if (!db) return undefined
     let cancelled = false
     Promise.all([
-      db.from('projects').select('id, code, name, department, master_target, project_value, start_date, end_date, status, approval_note, schemes(name), tenders(tender_ref)').order('created_at', { ascending: false }),
+      db.from('projects').select('id, code, name, department, master_target, is_residential, project_value, start_date, end_date, status, approval_note, schemes(name), tenders(tender_ref)').order('created_at', { ascending: false }),
       db.from('project_states').select('project_id, target, states(name)'),
     ]).then(([p, s]) => {
       if (cancelled) return
@@ -80,13 +80,14 @@ export default function ProjectList() {
         <p className="muted">No projects yet.{perms.create ? ' Create one from a won tender with New project.' : ''}</p>
       ) : (
         <table>
-          <thead><tr><th>Code</th><th>Name</th><th>Scheme</th><th>States</th><th>Target</th><th>Value</th><th>Period</th><th>Status</th></tr></thead>
+          <thead><tr><th>Code</th><th>Name</th><th>Scheme</th><th>Type</th><th>States</th><th>Target</th><th>Value</th><th>Period</th><th>Status</th></tr></thead>
           <tbody>
             {shown.map((p) => (
               <tr key={p.id} className="clickable" onClick={() => navigate(`/projects/${p.id}`)}>
                 <td><Link to={`/projects/${p.id}`} onClick={(e) => e.stopPropagation()}>{p.code}</Link></td>
                 <td>{p.name}</td>
                 <td>{p.schemes?.name ?? '-'}</td>
+                <td>{p.is_residential ? 'Residential' : 'Non-residential'}</td>
                 <td>{(stateNames[p.id] ?? []).join(', ') || '-'}</td>
                 <td>{p.master_target ?? '-'}</td>
                 <td>{formatMoney(p.project_value)}</td>

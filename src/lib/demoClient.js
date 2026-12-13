@@ -334,6 +334,14 @@ class Query {
           if (problem) return problem
         } else if (PROJECT_CHILDREN.includes(t)) {
           if (!childAllowed(t, row.project_id)) return fail(`new row violates row-level security policy for table "${t}"`)
+          if (['project_states', 'project_job_roles', 'project_allocations'].includes(t)) {
+            const master = Number(projectById(row.project_id).master_target || 0)
+            if (!master) return fail('Enter the master target before allocating it')
+            const same = tables[t].filter((x) => x.project_id === row.project_id && (t !== 'project_allocations' || x.dimension === row.dimension))
+            const total = same.reduce((a, x) => a + Number(x.target || 0), 0) + Number(row.target || 0)
+            if (total > master) return fail(`Total (${total}) cannot be more than the master target (${master})`)
+          }
+          if (t === 'project_tranches') row.component = row.component ?? 'training'
           if (t === 'project_tranches' && !(Number(row.percent) > 0 && Number(row.percent) <= 100)) return fail('new row violates check constraint "project_tranches_percent_check"')
           if (t === 'project_job_roles') Object.assign(row, { payable_hours: payableHours(row), cost_per_candidate: costPerCandidate(row) })
           row.id = newId(t)

@@ -2,15 +2,15 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../auth/context'
 import { formatMoney } from '../../lib/format'
-import { SPLITS, costPerCandidate, missingItems, payableHours, roleValue, round2 } from '../../lib/projects'
+import { MILESTONES, SPLITS, costPerCandidate, missingItems, payableHours, residentialCost, roleValue, round2 } from '../../lib/projects'
 import { db } from '../../lib/supabase'
 import BillingPreview from './BillingPreview'
 
 const EMPTY = {
   tender_id: '', name: '', scheme_id: '', department: '', master_target: '', project_value: '', work_order_no: '', work_order_date: '',
-  start_date: '', end_date: '', payment_terms: '',
+  start_date: '', end_date: '', payment_terms: '', is_residential: false, residential_rate_per_day: '', residential_days: '',
 }
-const NUMERIC = ['master_target', 'project_value']
+const NUMERIC = ['master_target', 'project_value', 'residential_rate_per_day', 'residential_days']
 const BLANK_ROLE = { trade_id: '', target: '', theory_hours: '', practical_hours: '', ojt_hours: '', ojt_paid: false, rate_per_hour: '' }
 const num = (v) => Number(v || 0)
 const sum = (rows, key = 'target') => rows.reduce((a, r) => a + num(r[key]), 0)
@@ -32,7 +32,9 @@ export default function ProjectForm() {
   const [districtRows, setDistrictRows] = useState([])
   const [splits, setSplits] = useState({ gender: {}, caste: {}, poverty: {} })
   const [jobRoles, setJobRoles] = useState([{ ...BLANK_ROLE }])
-  const [tranches, setTranches] = useState([{ name: 'Tranche 1', percent: '' }])
+  const [tranches, setTranches] = useState([{ name: 'Tranche 1', percent: '', milestone: '' }])
+  const [resTranches, setResTranches] = useState([{ name: 'Residential tranche 1', percent: '', milestone: '' }])
+  const [notice, setNotice] = useState(null)
   const [partnerIds, setPartnerIds] = useState([])
   const [lists, setLists] = useState({ states: [], schemes: [], partners: [], trades: [], districts: [] })
   const [wonTenders, setWonTenders] = useState([])
@@ -55,7 +57,7 @@ export default function ProjectForm() {
       id ? db.from('project_states').select('state_id, target').eq('project_id', id) : empty,
       id ? db.from('project_allocations').select('dimension, district_id, category, target').eq('project_id', id) : empty,
       id ? db.from('project_job_roles').select('*').eq('project_id', id) : empty,
-      id ? db.from('project_tranches').select('name, percent, seq').eq('project_id', id).order('seq') : empty,
+      id ? db.from('project_tranches').select('name, percent, seq, component, milestone').eq('project_id', id).order('seq') : empty,
       id ? db.from('project_tps').select('tp_id').eq('project_id', id) : empty,
     ]).then(([st, sc, tp, tr, di, wt, used, p, ps, pa, pj, pt, pp]) => {
       if (cancelled) return
@@ -65,7 +67,7 @@ export default function ProjectForm() {
       setWonTenders(available)
       if (p.data) {
         const next = { ...EMPTY }
-        for (const k of Object.keys(EMPTY)) next[k] = p.data[k] ?? ''
+        for (const k of Object.keys(EMPTY)) next[k] = p.data[k] ?? (k === 'is_residential' ? false : '')
         setForm(next)
         setStatus(p.data.status)
         if (ps.data?.length) setStateRows(ps.data.map((r) => ({ state_id: r.state_id, target: r.target ?? '' })))
@@ -74,7 +76,9 @@ export default function ProjectForm() {
         for (const r of pa.data ?? []) if (sp[r.dimension]) sp[r.dimension][r.category] = r.target
         setSplits(sp)
         if (pj.data?.length) setJobRoles(pj.data.map((r) => ({ ...BLANK_ROLE, ...r })))
-        if (pt.data?.length) setTranches(pt.data.map((r) => ({ name: r.name, percent: r.percent })))
+        const trRows = (c) => (pt.data ?? []).filter((r) => (r.component ?? 'training') === c).map((r) => ({ name: r.name, percent: r.percent, milestone: r.milestone ?? '' }))
+        if (trRows('training').length) setTranches(trRows('training'))
+        if (trRows('residential').length) setResTranches(trRows('residential'))
         setPartnerIds((pp.data ?? []).map((r) => r.tp_id))
       } else if (params.get('tender')) {
         const t = available.find((x) => x.id === params.get('tender'))
@@ -90,7 +94,8 @@ export default function ProjectForm() {
   }, [id])
 
   const master = num(form.master_target)
-  const computedValue = useMemo(() => jobRoles.reduce((a, r) => a + roleValue(r), 0), [jobRoles])
+  const resPer = residentialCost(form)
+  const computedValue = useMemo(() => jobRoles.reduce((a, r) => a + roleValue(r) + num(r.target) * resPer, 0), [jobRoles, resPer])
   const tradeName = (r) => lists.trades.find((t) => t.id === r.trade_id)?.name ?? 'Job role'
 
   if (!db) return <p className="notice">Connect Supabase to create projects.</p>
@@ -114,7 +119,32 @@ export default function ProjectForm() {
     const value = e.target.type === 'checkbox' ? e.target.checked : e.target.value
     setList(list.map((r, n) => (n === i ? { ...r, [key]: value } : r)))
   }
-  const setSplit = (dim, cat) => (e) => setSplits((s) => ({ ...s, [dim]: { ...s[dim], [cat]: e.target.value } }))
+  // A split can never go above the master target: a value that would push the total over is cut down to what is left.
+  function capped(value, others) {
+    if (value === '') return ''
+    if (master <= 0) { setNotice('Enter the master target first.'); return '' }
+    const room = master - others
+    if (num(value) > room) { setNotice(`Not allowed: this total cannot be more than the master target (${master}). Only ${Math.max(room, 0)} is left to allocate here.`); return String(Math.max(room, 0)) }
+    setNotice(null)
+    return value
+  }
+  const setSplit = (dim, cat) => (e) => setSplits((s) => {
+    const others = sum(Object.entries(s[dim]).filter(([c]) => c !== cat).map(([, target]) => ({ target })))
+    return { ...s, [dim]: { ...s[dim], [cat]: capped(e.target.value, others) } }
+  })
+  const editCapped = (list, setList, i, key = 'target') => (e) => {
+    const others = sum(list.filter((_, n) => n !== i).filter((r) => (list === jobRoles ? r.trade_id : list === stateRows ? r.state_id : r.district_id)))
+    const value = capped(e.target.value, others)
+    setList(list.map((r, n) => (n === i ? { ...r, [key]: value } : r)))
+  }
+  // The master target can be retyped freely, but while a split is larger than it the project cannot be saved.
+  const splitTotals = [
+    ['State-wise', sum(stateRows.filter((r) => r.state_id))], ['Job role', sum(jobRoles.filter((r) => r.trade_id))],
+    ['District-wise', sum(districtRows.filter((r) => r.district_id))],
+    ...SPLITS.map((sp) => [sp.label, sum(Object.values(splits[sp.key]).map((target) => ({ target })))]),
+  ]
+  const overMaster = master > 0 ? splitTotals.filter(([, t]) => t > master) : []
+  const setMaster = (e) => setForm((f) => ({ ...f, master_target: e.target.value }))
 
   // The same completeness check the database makes when the AVP submits.
   const allocations = [
@@ -122,17 +152,20 @@ export default function ProjectForm() {
     ...SPLITS.flatMap((sp) => Object.values(splits[sp.key]).map((t) => ({ dimension: sp.key, target: t }))),
   ]
   const tranchePct = round2(sum(tranches, 'percent'))
+  const resPct = round2(sum(resTranches, 'percent'))
   const gaps = missingItems(
     { ...form },
     {
       states: stateRows.filter((r) => r.state_id), jobRoles: jobRoles.filter((r) => r.trade_id), allocations,
-      tranches: tranches.filter((t) => t.name || t.percent), partners: partnerIds,
+      tranches: [...tranches.filter((t) => t.name || t.percent).map((t) => ({ ...t, component: 'training' })), ...(form.is_residential ? resTranches.filter((t) => t.name || t.percent).map((t) => ({ ...t, component: 'residential' })) : [])],
+      partners: partnerIds,
     },
   )
 
   async function save(e) {
     e.preventDefault()
     setError(null)
+    if (overMaster.length) { setError(`Not allowed: ${overMaster.map(([l, t]) => `${l} total ${t}`).join(', ')} is more than the master target (${master}). Reduce it first.`); return }
     if (form.start_date && form.end_date && form.end_date < form.start_date) { setError('End date cannot be before the start date'); return }
     const sr = stateRows.filter((r) => r.state_id)
     if (new Set(sr.map((r) => r.state_id)).size !== sr.length) { setError('A state is listed twice'); return }
@@ -140,12 +173,16 @@ export default function ProjectForm() {
     if (new Set(dr.map((r) => r.district_id)).size !== dr.length) { setError('A district is listed twice'); return }
     const jr = jobRoles.filter((r) => r.trade_id)
     if (new Set(jr.map((r) => r.trade_id)).size !== jr.length) { setError('A job role is listed twice'); return }
-    const tr = tranches.filter((t) => t.name || t.percent)
+    const tr = [
+      ...tranches.filter((t) => t.name || t.percent).map((t) => ({ ...t, component: 'training' })),
+      ...(form.is_residential ? resTranches.filter((t) => t.name || t.percent).map((t) => ({ ...t, component: 'residential' })) : []),
+    ]
     if (tr.some((t) => !t.name || !(num(t.percent) > 0 && num(t.percent) <= 100))) { setError('Each tranche needs a name and a percentage between 1 and 100'); return }
-    if (tranchePct > 100) { setError('Billing tranches add up to more than 100 percent'); return }
+    if (tranchePct > 100 || (form.is_residential && resPct > 100)) { setError('Payment tranches add up to more than 100 percent'); return }
     setSaving(true)
     const payload = {}
     for (const [k, v] of Object.entries(form)) payload[k] = v === '' ? null : NUMERIC.includes(k) ? Number(v) : v
+    if (!form.is_residential) { payload.residential_rate_per_day = null; payload.residential_days = null }
     if (payload.project_value === null && computedValue > 0) payload.project_value = computedValue
     const res = id
       ? await db.from('projects').update(payload).eq('id', id).select('id').single()
@@ -168,7 +205,7 @@ export default function ProjectForm() {
         project_id: pid, trade_id: r.trade_id, target: num(r.target), theory_hours: num(r.theory_hours), practical_hours: num(r.practical_hours),
         ojt_hours: num(r.ojt_hours), ojt_paid: Boolean(r.ojt_paid), rate_per_hour: num(r.rate_per_hour),
       }))],
-      ['project_tranches', tr.map((t, i) => ({ project_id: pid, seq: i + 1, name: t.name, percent: num(t.percent) }))],
+      ['project_tranches', tr.map((t, i) => ({ project_id: pid, seq: i + 1, name: t.name, percent: num(t.percent), component: t.component, milestone: t.milestone || null }))],
       ['project_tps', partnerIds.map((tp) => ({ project_id: pid, tp_id: tp }))],
     ]
     for (const [table, rows] of steps) {
@@ -213,6 +250,20 @@ export default function ProjectForm() {
       )}
       {!id && wonTenders.length === 0 && <p className="muted">There is no won tender waiting for a project right now.</p>}
 
+      <h2>Project type</h2>
+      <div className="tabs">
+        <button type="button" className={form.is_residential ? 'tab' : 'tab active'} onClick={() => setForm((f) => ({ ...f, is_residential: false }))}>Non-residential</button>
+        <button type="button" className={form.is_residential ? 'tab active' : 'tab'} onClick={() => setForm((f) => ({ ...f, is_residential: true }))}>Residential</button>
+      </div>
+      <p className="muted">{form.is_residential ? 'Residential: candidates are also provided accommodation and food. Training and residential are paid through separate tranches.' : 'Non-residential: training only.'}</p>
+      {form.is_residential && (
+        <div className="grid2">
+          <label><span className="req">Residential rate per candidate per day (Rs)</span><input type="number" min="0" step="any" required value={form.residential_rate_per_day} onChange={set('residential_rate_per_day')} /></label>
+          <label><span className="req">Number of residential days</span><input type="number" min="1" step="1" required value={form.residential_days} onChange={set('residential_days')} /></label>
+        </div>
+      )}
+      {form.is_residential && resPer > 0 && <p className="muted">Residential cost per candidate: {formatMoney(resPer)}</p>}
+
       <h2>Work order</h2>
       <div className="grid2">
         {field('name', 'Project name', {}, true)}
@@ -228,7 +279,10 @@ export default function ProjectForm() {
         {field('work_order_date', 'Work order date', { type: 'date' })}
         {field('start_date', 'Project start date', { type: 'date' })}
         {field('end_date', 'Project end date', { type: 'date' })}
-        {field('master_target', 'Master target (total candidates in the work order)', { type: 'number', min: 1, step: 1 })}
+        <label>
+          <span>Master target (total candidates in the work order)</span>
+          <input type="number" min="1" step="1" value={form.master_target} onChange={setMaster} />
+        </label>
         {field('project_value', 'Project value (Rs)', { type: 'number', min: 0, step: 'any', placeholder: computedValue > 0 ? `worked out from job roles: ${Math.round(computedValue)}` : '' })}
       </div>
       {computedValue > 0 && <p className="muted">Worked out from the job roles below (target x cost per candidate): {formatMoney(computedValue)}. If you leave the project value empty, this figure is used.</p>}
@@ -237,6 +291,8 @@ export default function ProjectForm() {
       <h2>Allocation of the master target</h2>
       <p className="muted">The work order gives one master target, for example 5,000 candidates. Split it state-wise and job-role-wise (both required). District, gender, caste category and BPL / APL splits are optional, but each split you use must add up to the master target.</p>
       {master <= 0 && <p className="error-text">Enter the master target above first.</p>}
+      {notice && <p className="error">{notice}</p>}
+      {overMaster.length > 0 && <p className="error">The master target is {master}, but {overMaster.map(([l, t]) => `${l} is ${t}`).join(' and ')}. A split cannot be more than the master target. Reduce it before saving.</p>}
 
       <h3>State-wise</h3>
       <table>
@@ -250,7 +306,7 @@ export default function ProjectForm() {
                   {lists.states.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                 </select>
               </td>
-              <td><input type="number" min="0" value={r.target} onChange={editRow(stateRows, setStateRows, i, 'target')} /></td>
+              <td><input type="number" min="0" value={r.target} onChange={editCapped(stateRows, setStateRows, i)} /></td>
               <td><button type="button" className="secondary" onClick={() => setStateRows(stateRows.filter((_, n) => n !== i))}>Remove</button></td>
             </tr>
           ))}
@@ -275,7 +331,7 @@ export default function ProjectForm() {
                     {lists.districts.map((d) => <option key={d.id} value={d.id}>{d.name} ({d.states?.name})</option>)}
                   </select>
                 </td>
-                <td><input type="number" min="0" value={r.target} onChange={editRow(districtRows, setDistrictRows, i, 'target')} /></td>
+                <td><input type="number" min="0" value={r.target} onChange={editCapped(districtRows, setDistrictRows, i)} /></td>
                 <td><button type="button" className="secondary" onClick={() => setDistrictRows(districtRows.filter((_, n) => n !== i))}>Remove</button></td>
               </tr>
             ))}
@@ -320,7 +376,7 @@ export default function ProjectForm() {
                   {lists.trades.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
                 </select>
               </td>
-              <td><input type="number" min="0" value={r.target} onChange={editRow(jobRoles, setJobRoles, i, 'target')} style={{ width: 80 }} /></td>
+              <td><input type="number" min="0" value={r.target} onChange={editCapped(jobRoles, setJobRoles, i)} style={{ width: 80 }} /></td>
               <td><input type="number" min="0" step="any" value={r.theory_hours} onChange={editRow(jobRoles, setJobRoles, i, 'theory_hours')} style={{ width: 80 }} /></td>
               <td><input type="number" min="0" step="any" value={r.practical_hours} onChange={editRow(jobRoles, setJobRoles, i, 'practical_hours')} style={{ width: 80 }} /></td>
               <td><input type="number" min="0" step="any" value={r.ojt_hours} onChange={editRow(jobRoles, setJobRoles, i, 'ojt_hours')} style={{ width: 80 }} /></td>
@@ -338,26 +394,37 @@ export default function ProjectForm() {
         <Progress label="Job role total" total={sum(jobRoles.filter((r) => r.trade_id))} master={master} />
       </p>
 
-      <h2>Billing tranches</h2>
-      <p className="muted">Batch billing = candidates in the batch x cost per candidate. It is paid in tranches, each a percentage of the batch billing, for example Tranche 1 at 30%. Add as many tranches as the work order has; they must add up to 100%. Later, Accounts and the AVP are flagged amber after 7 days and red after 15 days if a tranche invoice is not raised, and again at 30 and 90 days if the payment is not received.</p>
-      <table>
-        <thead><tr><th>Tranche</th><th>% of batch billing</th><th /></tr></thead>
-        <tbody>
-          {tranches.map((t, i) => (
-            <tr key={i}>
-              <td><input value={t.name} placeholder={`Tranche ${i + 1}`} onChange={editRow(tranches, setTranches, i, 'name')} /></td>
-              <td><input type="number" min="0" max="100" step="any" value={t.percent} onChange={editRow(tranches, setTranches, i, 'percent')} /></td>
-              <td><button type="button" className="secondary" onClick={() => setTranches(tranches.filter((_, n) => n !== i))}>Remove</button></td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p>
-        <button type="button" className="secondary" onClick={() => setTranches([...tranches, { name: `Tranche ${tranches.length + 1}`, percent: '' }])}>Add tranche</button>{' '}
-        <span className={tranchePct === 100 ? 'ok-text' : 'error-text'}>Total: {tranchePct}% (must be 100% to submit)</span>
-      </p>
+      <h2>Payment tranches and milestones</h2>
+      <p className="muted">Batch billing = candidates in the batch x cost per candidate. It is paid in tranches, each a percentage of the batch billing, for example Tranche 1 at 30%. Add as many as the work order has; each set must add up to 100%. Tick "Payment milestone" on a tranche and choose (or type) the milestone that makes it due, for example Training completed. Each batch and training centre is then mapped to these milestones, and Billing raises the tranche when the centre reaches it. Later, Accounts and the AVP are flagged amber after 7 days and red after 15 days if an invoice is not raised, and again at 30 and 90 days if the payment is not received.</p>
+      <datalist id="milestone-list">{MILESTONES.map((m) => <option key={m} value={m} />)}</datalist>
+      {[
+        { title: 'Training payment tranches', rows: tranches, set: setTranches, pct: tranchePct, label: 'Tranche', show: true },
+        { title: 'Residential payment tranches', rows: resTranches, set: setResTranches, pct: resPct, label: 'Residential tranche', show: form.is_residential },
+      ].filter((g) => g.show).map((g) => (
+        <div key={g.title}>
+          <h3>{g.title}</h3>
+          <table>
+            <thead><tr><th>Tranche</th><th>% of batch billing</th><th>Payment milestone</th><th>Milestone for this payment</th><th /></tr></thead>
+            <tbody>
+              {g.rows.map((t, i) => (
+                <tr key={i}>
+                  <td><input value={t.name} placeholder={`${g.label} ${i + 1}`} onChange={editRow(g.rows, g.set, i, 'name')} /></td>
+                  <td><input type="number" min="0" max="100" step="any" value={t.percent} onChange={editRow(g.rows, g.set, i, 'percent')} /></td>
+                  <td><input type="checkbox" checked={t.milestone !== ''} aria-label="Payment milestone" onChange={(e) => g.set(g.rows.map((r, n) => (n === i ? { ...r, milestone: e.target.checked ? (g.title.startsWith('Res') ? 'Residential stay completed' : 'Training completed') : '' } : r)))} /></td>
+                  <td>{t.milestone !== '' && <input list="milestone-list" value={t.milestone} onChange={editRow(g.rows, g.set, i, 'milestone')} />}</td>
+                  <td><button type="button" className="secondary" onClick={() => g.set(g.rows.filter((_, n) => n !== i))}>Remove</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p>
+            <button type="button" className="secondary" onClick={() => g.set([...g.rows, { name: `${g.label} ${g.rows.length + 1}`, percent: '', milestone: '' }])}>Add tranche</button>{' '}
+            <span className={g.pct === 100 ? 'ok-text' : 'error-text'}>Total: {g.pct}% (must be 100% to submit)</span>
+          </p>
+        </div>
+      ))}
       <h3>Billing worked out</h3>
-      <BillingPreview jobRoles={jobRoles.filter((r) => r.trade_id)} tranches={tranches} nameOf={tradeName} />
+      <BillingPreview jobRoles={jobRoles.filter((r) => r.trade_id)} tranches={tranches} nameOf={tradeName} residentialPerCandidate={resPer} residentialTranches={resTranches} />
 
       <h2>Training partners</h2>
       {lists.partners.length === 0 ? <p className="muted">No training partners yet. Head Office adds them in the training partners module.</p> : (
