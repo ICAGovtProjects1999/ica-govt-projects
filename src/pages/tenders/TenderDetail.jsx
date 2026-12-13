@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../../auth/context'
 import { formatDate, formatMoney } from '../../lib/format'
 import { db } from '../../lib/supabase'
-import { DOC_TYPES, INSTRUMENTS, REQUEST_KIND, REQUEST_STATUS, TENDER_STATUS, deadlineFlag, tenderPermissions } from '../../lib/tenders'
+import { DOC_TYPES, DOC_TYPE_FOR_KIND, INSTRUMENTS, NAMED_DOC_TYPES, REQUEST_KIND, REQUEST_STATUS, TENDER_STATUS, deadlineFlag, tenderPermissions } from '../../lib/tenders'
 
 const BUCKET = 'tender-docs'
 
@@ -172,7 +172,7 @@ function PaymentRow({ request, canEnter, canPay, onChange }) {
     try {
       const path = await uploadFile(request.tender_id, file)
       await step({ status: 'paid', paid_on: paidOn, reference_no: ref, proof_path: path, payment_note: payNote || null })
-      await db.from('tender_documents').insert({ tender_id: request.tender_id, doc_type: 'other', file_name: `${REQUEST_KIND[request.kind]} payment proof - ${file.name}`, storage_path: path })
+      await db.from('tender_documents').insert({ tender_id: request.tender_id, doc_type: DOC_TYPE_FOR_KIND[request.kind], doc_name: `${REQUEST_KIND[request.kind]} payment proof (ref ${ref})`, file_name: file.name, storage_path: path })
       onChange()
     } catch (err) {
       setError(err.message)
@@ -232,21 +232,27 @@ function PaymentRow({ request, canEnter, canPay, onChange }) {
 
 function Documents({ tender, docs, canUpload, onChange }) {
   const [file, setFile] = useState(null)
-  const [type, setType] = useState('tender_notice')
+  const [type, setType] = useState('tender_summary')
+  const [name, setName] = useState('')
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
+  const needsName = NAMED_DOC_TYPES.includes(type)
 
   async function upload(e) {
     e.preventDefault()
     if (!file) return
+    const form = e.target
     setBusy(true)
     setError(null)
     try {
       const path = await uploadFile(tender.id, file)
-      const { error: err } = await db.from('tender_documents').insert({ tender_id: tender.id, doc_type: type, file_name: file.name, storage_path: path })
+      const { error: err } = await db.from('tender_documents').insert({
+        tender_id: tender.id, doc_type: type, doc_name: name || null, file_name: file.name, storage_path: path,
+      })
       if (err) throw err
       setFile(null)
-      e.target.reset()
+      setName('')
+      form.reset()
       onChange()
     } catch (err) {
       setError(err.message)
@@ -260,11 +266,12 @@ function Documents({ tender, docs, canUpload, onChange }) {
       {error && <p className="error">{error}</p>}
       {docs.length === 0 ? <p className="muted">No documents yet.</p> : (
         <table>
-          <thead><tr><th>Type</th><th>File</th><th>Added</th></tr></thead>
+          <thead><tr><th>Type</th><th>Name</th><th>File</th><th>Added</th></tr></thead>
           <tbody>
             {docs.map((d) => (
               <tr key={d.id}>
                 <td>{DOC_TYPES[d.doc_type]}</td>
+                <td>{d.doc_name ?? '-'}</td>
                 <td><button type="button" className="link" onClick={() => openFile(d.storage_path).catch((err) => setError(err.message))}>{d.file_name}</button></td>
                 <td>{formatDate(d.uploaded_at)}</td>
               </tr>
@@ -277,10 +284,17 @@ function Documents({ tender, docs, canUpload, onChange }) {
           <select value={type} onChange={(e) => setType(e.target.value)}>
             {Object.entries(DOC_TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
+          <input
+            placeholder={needsName ? 'Name, e.g. EMD DD no. 123456' : 'Name (optional)'}
+            required={needsName}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
           <input type="file" required onChange={(e) => setFile(e.target.files[0] ?? null)} />
           <button type="submit" disabled={busy}>{busy ? 'Uploading...' : 'Upload'}</button>
         </form>
       )}
+      <p className="muted">Upload the tender summary and the tender submission acknowledgement letter here. For EMD, tender fee and PBG documents, give each one a name.</p>
     </div>
   )
 }
@@ -393,7 +407,7 @@ export default function TenderDetail() {
         </div>
       )}
 
-      <Documents tender={tender} docs={docs} canUpload={perms.upload && live} onChange={load} />
+      <Documents tender={tender} docs={docs} canUpload={perms.upload && tender.status !== 'cancelled'} onChange={load} />
 
       <div className="actions">
         {perms.submit && tender.status === 'go' && (

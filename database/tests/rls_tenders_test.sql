@@ -25,10 +25,12 @@ insert into tenders(tender_ref,title,department,state_id) values
  ('T3','Pan India','NSDC',null);
 \echo '--- duplicate tender ref in same dept (expect error)'
 insert into tenders(tender_ref,title,department) values ('T1','dup','KSDC');
-\echo '--- HO Admin cannot create a tender (expect error) but can edit an existing one (expect ok)'
+\echo '--- HO Admin is view-only: cannot create (expect error), cannot edit or decide (expect 0 rows)'
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000b5');
 insert into tenders(tender_ref,title,department) values ('TA','admin','D');
 update tenders set notes='admin note' where tender_ref='T3';
+update tenders set status='go' where tender_ref='T3';
+select 'admin sees tenders', count(*) from tenders;
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000b1');
 insert into tenders(tender_ref,title,department,pbg_percent,pbg_amount) values ('T4','pbg pct','D4',3,30000);
 insert into tenders(tender_ref,title,department,pbg_percent) values ('T5','bad pct','D5',150);  -- expect error
@@ -121,10 +123,10 @@ select 'T3', t.status, r.kind, r.status from tenders t join tender_payment_reque
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000b1');
 update tenders set status='won' where tender_ref='T1';
 select 'T1', status, submitted_at is not null as submitted from tenders where tender_ref='T1';
-\echo '--- Won tender is locked for BD (expect error) and admin can fix'
+\echo '--- Won tender is locked (expect error); admin cannot change it either (expect 0 rows)'
 update tenders set title='late edit' where tender_ref='T1';
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000b5');
-update tenders set outcome_note='admin note' where tender_ref='T1';
+update tenders set outcome_note='admin note' where tender_ref='T1';  -- expect UPDATE 0
 \echo '--- Mgmt cannot insert tenders or requests (expect error)'
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000b6');
 insert into tenders(tender_ref,title,department) values ('T8','m','D');
@@ -134,3 +136,14 @@ select pg_temp.as_user('00000000-0000-0000-0000-0000000000b6'); select 'mgmt lis
 \echo '--- audit rows written for tenders (admin)'
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000b5');
 select table_name, count(*) from audit_log where table_name like 'tender%' group by 1 order by 1;
+
+\echo '--- notifications: who was told (expect AVP, Accounts and Payment each got action items)'
+reset role;
+select p.email, n.kind, left(n.message, 70) as message from notifications n join profiles p on p.id=n.user_id where n.kind in ('decision_needed','accounts_action','payment_action') order by n.created_at, 1 limit 12;
+select 'total notifications', count(*) from notifications;
+select 'avp2 (Z2) got pan-India decision notice (expect 0)', count(*) from notifications n join profiles p on p.id=n.user_id where p.email='avp2@x' and n.message like '%Pan India%';
+set role authenticated;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000b8');
+select 'payment sees own notifications only', count(*), bool_and(kind='payment_action') from notifications;
+update notifications set read_at=now();
+update notifications set message='x';  -- expect error

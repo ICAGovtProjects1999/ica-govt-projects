@@ -8,6 +8,7 @@ import ComingSoon from './pages/ComingSoon'
 import Dashboard from './pages/Dashboard'
 import Login from './pages/Login'
 import MasterData from './pages/MasterData'
+import Notifications from './pages/Notifications'
 import Users from './pages/Users'
 import TenderDetail from './pages/tenders/TenderDetail'
 import TenderForm from './pages/tenders/TenderForm'
@@ -38,6 +39,7 @@ function Gate() {
       <Route element={<Layout />}>
         <Route index element={<Dashboard />} />
         <Route path="master-data" element={<RequireModule module="masterdata"><MasterData /></RequireModule>} />
+        <Route path="notifications" element={<Notifications />} />
         <Route path="users" element={<RequireModule module="users"><Users /></RequireModule>} />
         <Route path="tenders" element={<RequireModule module="tenders"><TenderList /></RequireModule>} />
         <Route path="tenders/new" element={<RequireModule module="tenders"><TenderForm /></RequireModule>} />

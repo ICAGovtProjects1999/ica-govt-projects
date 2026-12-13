@@ -7,12 +7,15 @@ const EMPTY = {
   submission_time: '', project_value: '', emd_amount: '', tender_fee: '', pbg_percent: '', pbg_amount: '', payment_mode: '', submission_mode: '',
   payment_terms: '', corrigendum: '', source_url: '', notes: '', assigned_to: '',
 }
+// Fields the BD team must fill before a tender can be saved.
+const REQUIRED = ['tender_ref', 'title', 'department', 'state_id', 'scheme_id', 'published_date', 'last_date', 'project_value', 'submission_mode']
 const NUMBERS = ['project_value', 'emd_amount', 'tender_fee', 'pbg_percent', 'pbg_amount']
 
 function clean(form) {
   const out = {}
   for (const [k, v] of Object.entries(form)) {
-    if (v === '') out[k] = null
+    if (k === 'state_id' && v === 'PAN') out[k] = null
+    else if (v === '') out[k] = null
     else out[k] = NUMBERS.includes(k) ? Number(v) : v
   }
   return out
@@ -44,6 +47,7 @@ export default function TenderForm() {
       if (t.data) {
         const next = { ...EMPTY }
         for (const k of Object.keys(EMPTY)) next[k] = t.data[k] ?? ''
+        if (t.data.state_id === null) next.state_id = 'PAN'
         setForm(next)
       }
       const err = s.error || sc.error || a.error || t.error
@@ -80,15 +84,23 @@ export default function TenderForm() {
   }
   const field = (key, label, props = {}) => (
     <label>
-      {label}
-      <input value={form[key]} onChange={set(key)} {...props} />
+      <span className={REQUIRED.includes(key) ? 'req' : undefined}>{label}</span>
+      <input value={form[key]} onChange={set(key)} required={REQUIRED.includes(key)} {...props} />
     </label>
   )
 
   async function save(e) {
     e.preventDefault()
-    setSaving(true)
     setError(null)
+    if (form.published_date && form.last_date && form.last_date < form.published_date) {
+      setError('Last date cannot be before the start date')
+      return
+    }
+    if (form.extended_date && form.last_date && form.extended_date < form.last_date) {
+      setError('Extended date cannot be before the last date')
+      return
+    }
+    setSaving(true)
     const payload = clean(form)
     const res = id
       ? await db.from('tenders').update(payload).eq('id', id).select('id').single()
@@ -104,22 +116,24 @@ export default function TenderForm() {
   return (
     <form onSubmit={save} className="card">
       <h1>{id ? 'Edit tender' : 'New tender'}</h1>
+      <p className="muted">Fields marked with a red star are mandatory.</p>
       {error && <p className="error">{error}</p>}
       <div className="grid2">
-        {field('tender_ref', 'Tender ID', { required: true })}
-        {field('title', 'Tender name', { required: true })}
-        {field('department', 'Department', { required: true })}
+        {field('tender_ref', 'Tender ID')}
+        {field('title', 'Tender name')}
+        {field('department', 'Department')}
         <label>
-          State
-          <select value={form.state_id} onChange={set('state_id')}>
-            <option value="">Pan-India / multiple states</option>
+          <span className="req">State</span>
+          <select value={form.state_id} onChange={set('state_id')} required>
+            <option value="">Select a state</option>
+            <option value="PAN">Pan-India / multiple states</option>
             {states.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </label>
         <label>
-          Scheme
-          <select value={form.scheme_id} onChange={set('scheme_id')}>
-            <option value="">Not decided</option>
+          <span className="req">Scheme</span>
+          <select value={form.scheme_id} onChange={set('scheme_id')} required>
+            <option value="">Select a scheme</option>
             {schemes.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </label>
@@ -147,9 +161,9 @@ export default function TenderForm() {
         </label>
         {field('payment_mode', 'Mode of payment (fee / EMD)', { placeholder: 'e.g. Online, DD, BG' })}
         <label>
-          Submission mode
-          <select value={form.submission_mode} onChange={set('submission_mode')}>
-            <option value="">Not stated</option>
+          <span className="req">Submission mode</span>
+          <select value={form.submission_mode} onChange={set('submission_mode')} required>
+            <option value="">Select</option>
             <option value="online">Online</option>
             <option value="offline">Offline</option>
           </select>

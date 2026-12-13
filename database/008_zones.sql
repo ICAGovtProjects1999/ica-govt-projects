@@ -30,8 +30,7 @@ returns boolean
 language sql stable security definer
 set search_path = public
 as $$
-  select app.is_admin()
-      or (app.has_role('ZONE_COMMANDER') and exists (
+  select (app.has_role('ZONE_COMMANDER') and exists (
             select 1 from public.tenders t
             where t.id = p_tender
               and (
@@ -59,8 +58,8 @@ $$;
 drop policy tenders_update on public.tenders;
 create policy tenders_update on public.tenders
   for update to authenticated
-  using (app.has_any_role(array['HO_ADMIN','BD']) or app.can_decide_tender(id))
-  with check (app.has_any_role(array['HO_ADMIN','BD']) or app.can_decide_tender(id));
+  using (app.has_role('BD') or app.can_decide_tender(id))
+  with check (app.has_role('BD') or app.can_decide_tender(id));
 
 drop policy tpr_insert on public.tender_payment_requests;
 create policy tpr_insert on public.tender_payment_requests

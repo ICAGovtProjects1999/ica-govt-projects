@@ -69,20 +69,27 @@ const tables = {
     tender(3, { tender_ref: 'NSDC/EMP/2026/07', title: 'Empanelment of training partners, pan-India', department: 'NSDC', state_id: null, status: 'submitted', last_date: iso(-5), project_value: null, emd_amount: 500000, decided_by: 'avp-1', decided_at: new Date().toISOString(), submitted_at: new Date().toISOString(), decision_note: 'Strategic' }),
     tender(4, { tender_ref: 'RSLDC/2026/88', title: 'Rajasthan artisan upskilling', department: 'RSLDC', state_id: stateId('RJ'), status: 'no_go', last_date: iso(-12), decision_note: 'Payment terms too long.', decided_by: 'avp-2', decided_at: new Date().toISOString() }),
     tender(5, { tender_ref: 'WBSCVT/2026/31', title: 'West Bengal weaver training', department: 'WB State Council for Vocational Training', state_id: stateId('WB'), status: 'won', last_date: iso(-40), project_value: 21000000, decided_by: 'avp-3', decided_at: new Date().toISOString(), submitted_at: new Date().toISOString() }),
+    tender(6, { tender_ref: 'MPSSDS/2026/09', title: 'Madhya Pradesh handicraft training', department: 'MP State Skill Development Society', state_id: stateId('MP'), status: 'lost', last_date: iso(-25), project_value: 15000000, decided_by: 'avp-1', decided_at: new Date().toISOString(), submitted_at: new Date().toISOString() }),
   ],
   tender_payment_requests: [
     { id: 'r-1', tender_id: 't-2', kind: 'emd', amount: 640000, needed_by: iso(4), instrument: 'Demand draft (DD)', payee_name: 'Commissioner, KSDC', payee_department: 'Karnataka Skill Development Corporation', payment_link: null, request_note: 'Please arrange before the weekend', status: 'requested', entry_ref: null, entered_on: null, paid_on: null, reference_no: null, proof_path: null, account_note: null, requested_by: 'avp-1', created_at: new Date().toISOString() },
     { id: 'r-2', tender_id: 't-2', kind: 'tender_fee', amount: 5900, needed_by: iso(4), instrument: 'Online payment', payee_name: null, payee_department: 'Karnataka Skill Development Corporation', payment_link: 'https://eproc.karnataka.gov.in/pay', request_note: null, status: 'paid', entry_ref: 'ACC/2026/0412', entered_on: iso(-2), account_note: null, paid_on: iso(-1), reference_no: 'UTR2026120100123', proof_path: 'demo/fee-proof.pdf', requested_by: 'avp-1', created_at: new Date().toISOString() },
     { id: 'r-3', tender_id: 't-2', kind: 'pbg', amount: 300000, needed_by: iso(5), instrument: 'Bank guarantee', payee_name: 'KSDC', payee_department: 'Karnataka Skill Development Corporation', payment_link: null, request_note: null, status: 'entered', entry_ref: 'ACC/2026/0419', entered_on: iso(0), account_note: 'Approved by Finance, please release', paid_on: null, reference_no: null, proof_path: null, requested_by: 'avp-1', created_at: new Date().toISOString() },
   ],
+  notifications: [
+    { id: 'n-1', user_id: 'ZONE_COMMANDER', tender_id: 't-1', kind: 'decision_needed', message: 'New tender GSDM/PMV/2026/014 - PM Vishwakarma training in Gujarat districts needs your go / no-bid decision.', created_at: new Date().toISOString(), read_at: null },
+    { id: 'n-2', user_id: 'ACCOUNTS', tender_id: 't-2', kind: 'accounts_action', message: 'EMD of Rs 640000 for KSDC/2026/221 - Skill training for artisans, Karnataka needs your entry.', created_at: new Date().toISOString(), read_at: null },
+    { id: 'n-3', user_id: 'PAYMENT', tender_id: 't-2', kind: 'payment_action', message: 'Please pay PBG of Rs 300000 for KSDC/2026/221 - Skill training for artisans, Karnataka. Accounts entry: ACC/2026/0419.', created_at: new Date().toISOString(), read_at: null },
+  ],
   tender_documents: [
-    { id: 'd-1', tender_id: 't-2', doc_type: 'tender_notice', file_name: 'KSDC tender notice.pdf', storage_path: 'demo/notice.pdf', uploaded_by: 'demo-bd', uploaded_at: new Date().toISOString() },
+    { id: 'd-1', tender_id: 't-2', doc_type: 'tender_notice', doc_name: null, file_name: 'KSDC tender notice.pdf', storage_path: 'demo/notice.pdf', uploaded_by: 'demo-bd', uploaded_at: new Date().toISOString() },
   ],
 }
 
 const RELATIONS = {
   tenders: { states: { fk: 'state_id', table: 'states' }, schemes: { fk: 'scheme_id', table: 'schemes' } },
   states: { zones: { fk: 'zone_id', table: 'zones' } },
+  tender_payment_requests: { tenders: { fk: 'tender_id', table: 'tenders' } },
 }
 
 const files = new Map()
@@ -117,21 +124,32 @@ function project(table, row, selectStr) {
 
 const has = (r) => demoRole === r
 const isAdmin = () => has('HO_ADMIN')
-const isAvp = () => has('ZONE_COMMANDER') || isAdmin()
+const isAvp = () => has('ZONE_COMMANDER')
 
 function visibleRows(table) {
   const rows = tables[table]
+  if (table === 'notifications') return rows.filter((n) => n.user_id === demoRole)
   if (table === 'tenders' && has('AUDIT')) return []
   if ((table === 'tender_payment_requests' || table === 'tender_documents') && has('AUDIT')) return []
   return rows
 }
 
+// Demo version of the database notification triggers (see database/009_notifications.sql).
+// Recipients are roles here; in the real system each person with that role gets a row.
+function notify(roles, tenderId, kind, message) {
+  for (const role of roles) {
+    tables.notifications.unshift({ id: newId('n'), user_id: role, tender_id: tenderId, kind, message, created_at: new Date().toISOString(), read_at: null })
+  }
+}
+const labelOf = (t) => `${t.tender_ref} - ${t.title}`
+const KIND_NAME = { tender_fee: 'Tender fee', emd: 'EMD', pbg: 'PBG' }
+
 const fail = (message, code) => ({ data: null, error: { message, code } })
 
 function guardTenderUpdate(row, patch) {
-  if (['won', 'lost', 'cancelled'].includes(row.status) && !isAdmin()) return `Tender is closed (${row.status}), only HO Admin can change it`
+  if (['won', 'lost', 'cancelled'].includes(row.status)) return `Tender is closed (${row.status}) and cannot be changed`
   const decisionCols = ['status', 'decision_note', 'decided_by', 'decided_at', 'submitted_at', 'outcome_note', 'assigned_to', 'updated_at']
-  if (!(has('BD') || isAdmin()) && Object.keys(patch).some((k) => !decisionCols.includes(k) && patch[k] !== row[k])) return 'Only the BD team or HO Admin edits tender details'
+  if (!has('BD') && Object.keys(patch).some((k) => !decisionCols.includes(k) && patch[k] !== row[k])) return 'Only the BD team edits tender details'
   if (patch.status && patch.status !== row.status) {
     if (['go', 'no_go'].includes(patch.status)) {
       if (!isAvp()) return 'Only the AVP takes the go / no-bid decision'
@@ -164,6 +182,7 @@ class Query {
   insert(payload) { this.op = 'insert'; this.payload = payload; return this }
   update(payload) { this.op = 'update'; this.payload = payload; return this }
   eq(col, val) { this.filters.push([col, val]); return this }
+  is(col, val) { this.filters.push([col, val === null ? null : val]); return this }
   order(col, opts = {}) { this.order_ = { col, asc: opts.ascending !== false, nullsFirst: opts.nullsFirst }; return this }
   maybeSingle() { this.mode = 'maybe'; return this }
   // single() errors when no row matches, like the real client.
@@ -173,7 +192,7 @@ class Query {
   run() {
     const t = this.table
     if (!tables[t]) return fail(`Unknown table ${t}`)
-    const match = (r) => this.filters.every(([c, v]) => r[c] === v)
+    const match = (r) => this.filters.every(([c, v]) => (v === null ? r[c] == null : r[c] === v))
     let rows
 
     if (this.op === 'insert') {
@@ -184,12 +203,18 @@ class Query {
           if (!has('BD')) return fail('new row violates row-level security policy for table "tenders"')
           if (tables.tenders.some((x) => x.tender_ref === row.tender_ref && x.department === row.department)) return fail('duplicate key value violates unique constraint "tender_ref_unique"', '23505')
           Object.assign(row, tender(0, row), { id: newId('t') })
+          notify(['ZONE_COMMANDER'], row.id, 'decision_needed', `New tender ${labelOf(row)} needs your go / no-bid decision.`)
         } else if (t === 'tender_payment_requests') {
           if (!isAvp() || !['go', 'submitted', 'won'].includes(tables.tenders.find((x) => x.id === row.tender_id)?.status)) return fail('new row violates row-level security policy for table "tender_payment_requests"')
           if (tables.tender_payment_requests.some((x) => x.tender_id === row.tender_id && x.kind === row.kind)) return fail('duplicate key value violates unique constraint "one_request_per_kind"', '23505')
           Object.assign(row, { id: newId('r'), status: 'requested', requested_by: demoRole, created_at: new Date().toISOString() })
+          notify(['ACCOUNTS'], row.tender_id, 'accounts_action', `${KIND_NAME[row.kind]} of Rs ${row.amount} for ${labelOf(tables.tenders.find((x) => x.id === row.tender_id))} needs your entry.`)
         } else if (t === 'tender_documents') {
           Object.assign(row, { id: newId('d'), uploaded_by: demoRole, uploaded_at: new Date().toISOString() })
+        } else if (t === 'schemes') {
+          if (!isAdmin()) return fail('new row violates row-level security policy for table "schemes"')
+          if (tables.schemes.some((x) => x.code === row.code)) return fail('duplicate key value violates unique constraint "schemes_code_key"', '23505')
+          row.id = `sc-${row.code}`
         } else row.id = row.id ?? newId(t)
         tables[t].push(row)
         added.push(row)
@@ -200,26 +225,53 @@ class Query {
       for (const row of rows) {
         let problem = null
         if (t === 'tenders') {
-          if (!(isAdmin() || has('BD') || isAvp())) return fail('Not allowed')
+          if (!(has('BD') || isAvp())) return fail('Not allowed')
           problem = guardTenderUpdate(row, this.payload)
           if (!problem && this.payload.status && (this.payload.status !== row.status || this.payload.decision_note !== undefined)) {
             if (['go', 'no_go'].includes(this.payload.status)) Object.assign(this.payload, { decided_by: demoRole, decided_at: new Date().toISOString() })
             if (this.payload.status === 'submitted') this.payload.submitted_at = new Date().toISOString()
           }
+        } else if (t === 'schemes') {
+          if (!isAdmin()) return fail('Only HO Admin can change schemes')
         } else if (t === 'tender_payment_requests') {
           const to = this.payload.status
           if (row.status === 'requested' && ['entered', 'not_required'].includes(to)) {
-            if (!(isAdmin() || has('ACCOUNTS'))) problem = 'Only Accounts makes the entry'
+            if (!has('ACCOUNTS')) problem = 'Only Accounts makes the entry'
             else if (to === 'entered' && !this.payload.entry_ref) problem = 'Accounts entry reference is required'
             else if (to === 'entered') this.payload.entered_on = iso(0)
           } else if (row.status === 'entered' && to === 'paid') {
-            if (!(isAdmin() || has('PAYMENT'))) problem = 'Only the Payment team makes the payment'
+            if (!has('PAYMENT')) problem = 'Only the Payment team makes the payment'
             else if (!(this.payload.paid_on && this.payload.reference_no && this.payload.proof_path)) problem = 'Date paid, reference number and proof document are required'
           } else problem = `Invalid step: ${row.status} to ${to}`
         }
         if (problem) return fail(problem)
       }
-      for (const row of rows) Object.assign(row, this.payload, { updated_at: new Date().toISOString() })
+      for (const row of rows) {
+        const before = row.status
+        Object.assign(row, this.payload, { updated_at: new Date().toISOString() })
+        if (t === 'tenders' && row.status !== before) {
+          const lab = labelOf(row)
+          if (row.status === 'go') notify(['BD'], row.id, 'info', `AVP decided to bid (Go): ${lab}. Please help prepare the bid.`)
+          if (row.status === 'no_go') notify(['BD'], row.id, 'info', `AVP decided No bid: ${lab}.`)
+          if (row.status === 'submitted') notify(['BD'], row.id, 'info', `Bid submitted: ${lab}.`)
+          if (row.status === 'won') { notify(['BD', 'ACCOUNTS'], row.id, 'info', `Tender won: ${lab}.`); notify(['ZONE_COMMANDER'], row.id, 'action', `Tender won: ${lab}. Next step is project creation and any PBG request.`) }
+          if (row.status === 'lost') notify(['BD', 'ZONE_COMMANDER'], row.id, 'info', `Tender lost: ${lab}.`)
+        }
+        if (t === 'tender_payment_requests' && row.status !== before) {
+          const tn = tables.tenders.find((x) => x.id === row.tender_id)
+          const lab = labelOf(tn)
+          const kind = KIND_NAME[row.kind]
+          if (row.status === 'entered') {
+            notify(['PAYMENT'], row.tender_id, 'payment_action', `Please pay ${kind} of Rs ${row.amount} for ${lab}. Accounts entry: ${row.entry_ref}.`)
+            notify(['ZONE_COMMANDER'], row.tender_id, 'info', `Accounts has entered the ${kind} request for ${lab}. It now waits for the Payment team.`)
+          }
+          if (row.status === 'paid') notify(['ZONE_COMMANDER'], row.tender_id, 'info', `${kind} paid for ${lab} (ref ${row.reference_no}). Proof is uploaded.`)
+          if (row.status === 'not_required') notify(['ZONE_COMMANDER'], row.tender_id, 'info', `Accounts marked the ${kind} request for ${lab} as not required.`)
+          if (['paid', 'not_required'].includes(row.status) && tn.status === 'go' && !tables.tender_payment_requests.some((r) => r.tender_id === row.tender_id && ['requested', 'entered'].includes(r.status))) {
+            notify(['ZONE_COMMANDER'], row.tender_id, 'action', `All fee / EMD / PBG requests are complete for ${lab}. The bid can now be submitted.`)
+          }
+        }
+      }
     } else {
       rows = visibleRows(t).filter(match)
     }

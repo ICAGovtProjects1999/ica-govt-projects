@@ -59,3 +59,15 @@ tr.clickable:hover { background: #f5f7fa; }
 .badge.entered { background: #fef0c7; }
 label.check { display: flex; gap: 8px; align-items: center; }
 label.check input { width: auto; margin: 0; }
+
+.badge.lost { background: #fee4e2; color: #b42318; font-weight: 600; }
+tr.lost td { color: #b42318; }
+tr.lost { background: #fff5f4; }
+.flagbox { border-left: 4px solid #f59e0b; background: #fffbeb; }
+.flagbox.red { border-left-color: #b42318; background: #fff5f4; }
+.flaglist { margin: 6px 0 0; padding-left: 18px; }
+.bell { position: relative; background: #fff; color: #1d4ed8; margin-right: 8px; }
+.bell .count { background: #b42318; color: #fff; border-radius: 999px; padding: 0 7px; font-size: 0.75rem; margin-left: 6px; }
+.unread td { font-weight: 600; }
+.req::after { content: ' *'; color: #b42318; }
+label.inline { display: flex; align-items: center; gap: 6px; margin: 0; font-weight: 400; } label.inline input { width: auto; margin: 0; }

@@ -77,7 +77,9 @@ create table public.tender_payment_requests (
 create table public.tender_documents (
   id           uuid primary key default gen_random_uuid(),
   tender_id    uuid not null references public.tenders(id) on delete restrict,
-  doc_type     text not null check (doc_type in ('tender_notice','corrigendum','bid_document','other')),
+  doc_type     text not null check (doc_type in (
+                 'tender_notice','tender_summary','corrigendum','bid_document','submission_ack','emd','tender_fee','pbg','other')),
+  doc_name     text,                            -- name given by the person uploading (for example the EMD instrument)
   file_name    text not null,
   storage_path text not null,
   uploaded_by  uuid not null default auth.uid() references public.profiles(id),
@@ -131,8 +133,8 @@ create policy tenders_insert on public.tenders
 -- Row-level: who may touch the row. Column-level rules are in tenders_guard below.
 create policy tenders_update on public.tenders
   for update to authenticated
-  using (app.has_any_role(array['HO_ADMIN','BD']) or (app.has_role('ZONE_COMMANDER') and app.can_see_tender(id)))
-  with check (app.has_any_role(array['HO_ADMIN','BD']) or (app.has_role('ZONE_COMMANDER') and app.can_see_tender(id)));
+  using (app.has_role('BD') or (app.has_role('ZONE_COMMANDER') and app.can_see_tender(id)))
+  with check (app.has_role('BD') or (app.has_role('ZONE_COMMANDER') and app.can_see_tender(id)));
 
 create policy tpr_read on public.tender_payment_requests
   for select to authenticated using (app.can_see_tender(tender_id));
@@ -141,14 +143,14 @@ create policy tpr_insert on public.tender_payment_requests
   for insert to authenticated
   with check (
     status = 'requested'
-    and (app.is_admin() or (app.has_role('ZONE_COMMANDER') and app.can_see_tender(tender_id)))
+    and (app.has_role('ZONE_COMMANDER') and app.can_see_tender(tender_id))
     and exists (select 1 from public.tenders t where t.id = tender_id and t.status in ('go','submitted','won'))
   );
 
 create policy tpr_update on public.tender_payment_requests
   for update to authenticated
-  using (app.has_any_role(array['HO_ADMIN','ACCOUNTS','PAYMENT']))
-  with check (app.has_any_role(array['HO_ADMIN','ACCOUNTS','PAYMENT']));
+  using (app.has_any_role(array['ACCOUNTS','PAYMENT']))
+  with check (app.has_any_role(array['ACCOUNTS','PAYMENT']));
 
 create policy tdoc_read on public.tender_documents
   for select to authenticated using (app.can_see_tender(tender_id));
@@ -157,18 +159,18 @@ create policy tdoc_insert on public.tender_documents
   for insert to authenticated
   with check (
     app.can_see_tender(tender_id)
-    and app.has_any_role(array['HO_ADMIN','BD','ZONE_COMMANDER','ACCOUNTS','PAYMENT'])
+    and app.has_any_role(array['BD','ZONE_COMMANDER','ACCOUNTS','PAYMENT'])
   );
 
 -- ------------------------------------------------------------------ guards
 -- Tender columns and status moves:
---  * Only the BD team creates a tender. BD and HO Admin edit the tender details; the AVP changes
---    only the decision, status and outcome columns.
+--  * HO Admin can only view tenders. Only the BD team creates and edits tender details; the AVP
+--    changes only the decision, status and outcome columns.
 --  * go / no_go: AVP or HO Admin, and the decision can be changed at any time until the tender is
 --    won, lost or cancelled, even after the bid is submitted. submitted: AVP or HO Admin, and no
 --    request may still be open at that moment.
 --    won / lost: BD, AVP or HO Admin. cancelled: BD, AVP or HO Admin.
---  * A won, lost or cancelled tender is read-only except for HO Admin's status correction.
+--  * A won, lost or cancelled tender is read-only.
 create or replace function app.tenders_guard()
 returns trigger
 language plpgsql
@@ -181,37 +183,37 @@ declare
   v_avp   boolean := app.has_role('ZONE_COMMANDER');
   v_decision_cols text[] := array['status','decision_note','decided_by','decided_at','submitted_at','outcome_note','assigned_to','updated_at'];
 begin
-  if old.status in ('won','lost','cancelled') and not v_admin then
-    raise exception 'Tender is closed (%), only HO Admin can change it', old.status;
+  if old.status in ('won','lost','cancelled') then
+    raise exception 'Tender is closed (%) and cannot be changed', old.status;
   end if;
 
-  -- Only BD and HO Admin edit the tender details.
-  if not (v_bd or v_admin) then
+  -- Only BD edits the tender details.
+  if not v_bd then
     if (to_jsonb(new) - v_decision_cols) is distinct from (to_jsonb(old) - v_decision_cols) then
-      raise exception 'Only the BD team or HO Admin edits tender details';
+      raise exception 'Only the BD team edits tender details';
     end if;
   end if;
 
   if new.status is distinct from old.status then
     if new.status in ('go','no_go') then
-      if not (v_admin or v_avp) then raise exception 'Only the AVP takes the go / no-bid decision'; end if;
+      if not v_avp then raise exception 'Only the AVP takes the go / no-bid decision'; end if;
       if old.status = 'submitted' then new.submitted_at := null; end if;
       new.decided_by := auth.uid();
       new.decided_at := now();
     elsif new.status = 'submitted' then
       if old.status <> 'go' then raise exception 'Only a tender marked go can be submitted'; end if;
-      if not (v_admin or v_avp) then raise exception 'Only the AVP submits the bid'; end if;
+      if not v_avp then raise exception 'Only the AVP submits the bid'; end if;
       if exists (select 1 from public.tender_payment_requests r where r.tender_id = new.id and r.status in ('requested','entered')) then
         raise exception 'Bid cannot be submitted while a tender fee, EMD or PBG request is still open';
       end if;
       new.submitted_at := now();
     elsif new.status in ('won','lost') then
       if old.status <> 'submitted' then raise exception 'Only a submitted bid can be won or lost'; end if;
-      if not (v_admin or v_bd or v_avp) then raise exception 'Not allowed'; end if;
+      if not (v_bd or v_avp) then raise exception 'Not allowed'; end if;
     elsif new.status = 'cancelled' then
-      if not (v_admin or v_bd or v_avp) then raise exception 'Not allowed'; end if;
+      if not (v_bd or v_avp) then raise exception 'Not allowed'; end if;
     else
-      if not v_admin then raise exception 'Invalid status change'; end if;
+      raise exception 'Invalid status change';
     end if;
   elsif new.decision_note is distinct from old.decision_note and old.status in ('go','no_go') then
     new.decided_by := auth.uid();

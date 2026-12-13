@@ -19,6 +19,7 @@ Rules:
 | 005_seed_roles_and_master_data.sql | 14 roles, 5 schemes, 36 states and UTs (7 pilot states flagged) |
 | 006_tenders.sql | tenders, tender fee / EMD / PBG requests, tender documents, go / no-bid and submit rules |
 | 007_tender_storage.sql | private `tender-docs` file bucket and its access rules (Supabase only) |
+| 009_notifications.sql | notifications for the AVP, Accounts, Payment team and BD when work moves to them (run after 008) |
 | 008_zones.sql | three zones with their states and union territories; pan-India tenders decided by Zone 1's AVP |
 
 When a migration adds a table, add its `audit_row` trigger line in the same migration.

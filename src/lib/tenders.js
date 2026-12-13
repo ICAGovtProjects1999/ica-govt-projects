@@ -23,10 +23,19 @@ export const INSTRUMENTS = ['Online payment', 'Demand draft (DD)', 'Bank guarant
 
 export const DOC_TYPES = {
   tender_notice: 'Tender notice',
+  tender_summary: 'Tender summary',
   corrigendum: 'Corrigendum',
   bid_document: 'Bid document',
+  submission_ack: 'Tender submission acknowledgement letter',
+  emd: 'EMD document',
+  tender_fee: 'Tender fee document',
+  pbg: 'PBG document',
   other: 'Other',
 }
+
+// Document types where the uploader should give a name (for example the EMD instrument or PBG number).
+export const NAMED_DOC_TYPES = ['emd', 'tender_fee', 'pbg', 'other']
+export const DOC_TYPE_FOR_KIND = { tender_fee: 'tender_fee', emd: 'emd', pbg: 'pbg' }
 
 // The date that counts is the extended date when there is one.
 export function effectiveLastDate(t) {
@@ -44,22 +53,41 @@ export function deadlineFlag(t, today = new Date()) {
   return null
 }
 
+// Live or closed is decided by the date alone: a tender is live until its last date
+// (the extended date when there is one) has passed.
+export function isLive(t, today = new Date()) {
+  const days = daysUntil(effectiveLastDate(t), today)
+  return days === null || days >= 0
+}
+
+// Live tenders first, nearest closing date on top; closed tenders below, most recently closed first.
+export function compareTenders(a, b, today = new Date()) {
+  const la = isLive(a, today)
+  const lb = isLive(b, today)
+  if (la !== lb) return la ? -1 : 1
+  const da = effectiveLastDate(a) ?? ''
+  const db = effectiveLastDate(b) ?? ''
+  if (da === db) return 0
+  if (!da) return 1
+  if (!db) return -1
+  return la ? (da < db ? -1 : 1) : (da < db ? 1 : -1)
+}
+
 // What each role may do on a tender, mirroring the database rules (the database is the real gate).
 export function tenderPermissions(roles) {
   const has = (r) => roles.includes(r)
-  const admin = has('HO_ADMIN')
   const bd = has('BD')
   const avp = has('ZONE_COMMANDER')
   return {
-    // Only the BD team enters a new tender; BD and HO Admin can edit an existing one.
+    // HO Admin, Management and Audit-type roles can only view. BD enters and edits tenders.
     create: bd,
-    edit: bd || admin,
-    decide: admin || avp,
-    submit: admin || avp,
-    outcome: admin || bd || avp,
-    requestFunds: admin || avp,
-    recordEntry: admin || has('ACCOUNTS'),
-    recordPayment: admin || has('PAYMENT'),
-    upload: admin || bd || avp || has('ACCOUNTS') || has('PAYMENT'),
+    edit: bd,
+    decide: avp,
+    submit: avp,
+    outcome: bd || avp,
+    requestFunds: avp,
+    recordEntry: has('ACCOUNTS'),
+    recordPayment: has('PAYMENT'),
+    upload: bd || avp || has('ACCOUNTS') || has('PAYMENT'),
   }
 }
