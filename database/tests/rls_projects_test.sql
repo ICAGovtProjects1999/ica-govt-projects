@@ -74,8 +74,15 @@ insert into project_tps(project_id,tp_id) select p.id,:'tp1' from projects p whe
 insert into project_states(project_id,state_id,target) select id,(select id from states where code='MH'),200 from projects where name='GJ Project';
 insert into project_allocations(project_id,dimension,category,target) select id,'gender','Male',300 from projects where name='GJ Project';
 \echo '--- residential: tranches by component with a milestone'
-update projects set is_residential=true, residential_rate_per_day=500, residential_days=30 where name='GJ Project';
-insert into project_tranches(project_id,seq,name,percent,component,milestone) select id,1,'Residential 1',50,'residential','Residential stay completed' from projects where name='GJ Project';
+update projects set stay_type='both' where name='GJ Project';
+insert into project_residential_rates(project_id,category,location,rate_per_day) select id,'Category 1','Ahmedabad',375 from projects where name='GJ Project';
+insert into project_residential_rates(project_id,category,location,rate_per_day) select id,'Category 3','Kheralu',250 from projects where name='GJ Project';
+update project_job_roles set holiday_days=3;
+\echo '--- total hours (40+160+100=300) and 3 holidays'
+select total_hours, holiday_days from project_job_roles;
+insert into project_tranches(project_id,seq,name,percent,component,milestone,offset_days) select id,1,'Residential 1',50,'residential','Batch start date',10 from projects where name='GJ Project';
+\echo '--- tranche cap: training 90 + 20 > 100 (expect error)'
+insert into project_tranches(project_id,seq,name,percent) select id,7,'extra',20 from projects where name='GJ Project';
 \echo '--- submit: states 400 of 500, gender 250 of 500, tranches 90 (expect error listing all three)'
 update projects set status='pending_approval' where name='GJ Project';
 update project_states set target=500;

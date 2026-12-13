@@ -20,20 +20,35 @@ export const CASTES = ['General', 'OBC', 'SC', 'ST', 'Minority', 'Other']
 export const POVERTY = ['BPL', 'APL']
 // Splits of the master target other than state-wise and job-role-wise (those two are always required).
 export const SPLITS = [
+  { key: 'residential', label: 'Residential / non-residential-wise', categories: ['Residential', 'Non-residential'], onlyBoth: true },
   { key: 'gender', label: 'Gender-wise', categories: GENDERS },
   { key: 'caste', label: 'Caste category-wise', categories: CASTES },
   { key: 'poverty', label: 'BPL / APL-wise', categories: POVERTY },
 ]
 
-// Events that can make a payment tranche due. The batch and training centre stages are mapped to these
-// later, so Billing can raise the tranche for a batch when its centre reaches the milestone.
+// Events that make a payment tranche due. The tranche falls due "days after" the event, worked out per batch
+// when the training centre records the event date (batch start date, certification date and so on).
 export const MILESTONES = [
-  'Batch started', 'Attendance threshold met', 'Training completed', 'Assessment completed', 'Certification done',
-  'Placement achieved', 'Handholding completed', 'Residential stay completed',
+  'Batch start date', 'Batch end date', 'Training completed', 'Assessment date', 'Certification date',
+  'Placement date', 'Handholding report submission date',
 ]
 
-// Residential cost per candidate = rate per day x number of days (zero for non-residential projects).
-export const residentialCost = (p) => (p?.is_residential ? Number(p.residential_rate_per_day || 0) * Number(p.residential_days || 0) : 0)
+export const STAY_TYPES = {
+  non_residential: { label: 'Non-residential', note: 'Training only.' },
+  residential: { label: 'Residential', note: 'Every candidate stays at the centre. Training and residential are paid through separate tranches.' },
+  both: { label: 'Residential and non-residential (both)', note: 'In a batch, some candidates opt for the residential facility and some do not. Residential is billed only for those who opt for it.' },
+}
+export const hasResidential = (p) => Boolean(p?.stay_type) && p.stay_type !== 'non_residential'
+
+// Residential training days for a job role = total hours (theory + practical + OJT) / hours per day, rounded up,
+// plus holidays entered by the AVP.
+export const totalHours = (r) => Number(r.theory_hours || 0) + Number(r.practical_hours || 0) + Number(r.ojt_hours || 0)
+export const trainingDays = (r, hoursPerDay = 8) => {
+  const h = Number(hoursPerDay) > 0 ? Number(hoursPerDay) : 8
+  return totalHours(r) > 0 ? Math.ceil(totalHours(r) / h) + Number(r.holiday_days || 0) : 0
+}
+// Residential cost per candidate = training days x rate per day at the centre's location.
+export const residentialCostPerCandidate = (r, hoursPerDay, ratePerDay) => trainingDays(r, hoursPerDay) * Number(ratePerDay || 0)
 
 export function projectPermissions(roles, project) {
   const avp = roles.includes('ZONE_COMMANDER')
@@ -63,7 +78,7 @@ const sum = (rows, key = 'target') => rows.reduce((a, r) => a + Number(r[key] ||
 export const round2 = (n) => Math.round(n * 100) / 100
 
 // What is still missing before the AVP can submit (same list as app.project_missing in the database).
-export function missingItems(project, { states = [], jobRoles = [], allocations = [], tranches = [], partners = [] }) {
+export function missingItems(project, { states = [], jobRoles = [], allocations = [], tranches = [], partners = [], rates = [] }) {
   const out = []
   if (!project.work_order_no || !project.work_order_date) out.push('work order number and date')
   if (!project.start_date || !project.end_date) out.push('start and end dates')
@@ -75,16 +90,16 @@ export function missingItems(project, { states = [], jobRoles = [], allocations 
     if (st !== master) out.push(`state-wise targets adding up to the master target (now ${st} of ${master})`)
     const jr = sum(jobRoles)
     if (jr !== master) out.push(`job role targets adding up to the master target (now ${jr} of ${master})`)
-    for (const dim of ['district', 'gender', 'caste', 'poverty']) {
+    for (const dim of ['district', 'gender', 'caste', 'poverty', 'residential']) {
       const t = sum(allocations.filter((a) => a.dimension === dim))
       if (t > 0 && t !== master) out.push(`${dim}-wise targets adding up to the master target (now ${t} of ${master})`)
     }
   }
-  if (project.is_residential && (Number(project.residential_rate_per_day || 0) <= 0 || Number(project.residential_days || 0) <= 0)) out.push('residential rate per day and number of days')
   if (jobRoles.some((r) => payableHours(r) <= 0 || Number(r.rate_per_hour || 0) <= 0)) out.push('training hours and rate per hour for every job role')
   const pct = round2(sum(tranches.filter((t) => (t.component ?? 'training') === 'training'), 'percent'))
   if (pct !== 100) out.push(`training payment tranches adding up to 100 percent (now ${pct})`)
-  if (project.is_residential) {
+  if (hasResidential(project)) {
+    if (rates.length === 0) out.push('at least one residential rate per day')
     const rp = round2(sum(tranches.filter((t) => t.component === 'residential'), 'percent'))
     if (rp !== 100) out.push(`residential payment tranches adding up to 100 percent (now ${rp})`)
   }

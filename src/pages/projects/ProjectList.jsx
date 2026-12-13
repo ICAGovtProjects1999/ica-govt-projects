@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../auth/context'
 import { formatDate, formatMoney } from '../../lib/format'
-import { PROJECT_STATUS, projectPermissions } from '../../lib/projects'
+import { PROJECT_STATUS, STAY_TYPES, projectPermissions } from '../../lib/projects'
 import { db } from '../../lib/supabase'
 
 export default function ProjectList() {
@@ -20,7 +20,7 @@ export default function ProjectList() {
     if (!db) return undefined
     let cancelled = false
     Promise.all([
-      db.from('projects').select('id, code, name, department, master_target, is_residential, project_value, start_date, end_date, status, approval_note, schemes(name), tenders(tender_ref)').order('created_at', { ascending: false }),
+      db.from('projects').select('id, code, name, department, master_target, stay_type, project_value, start_date, end_date, status, approval_note, schemes(name), tenders(tender_ref)').order('created_at', { ascending: false }),
       db.from('project_states').select('project_id, target, states(name)'),
     ]).then(([p, s]) => {
       if (cancelled) return
@@ -87,7 +87,7 @@ export default function ProjectList() {
                 <td><Link to={`/projects/${p.id}`} onClick={(e) => e.stopPropagation()}>{p.code}</Link></td>
                 <td>{p.name}</td>
                 <td>{p.schemes?.name ?? '-'}</td>
-                <td>{p.is_residential ? 'Residential' : 'Non-residential'}</td>
+                <td>{STAY_TYPES[p.stay_type ?? 'non_residential'].label}</td>
                 <td>{(stateNames[p.id] ?? []).join(', ') || '-'}</td>
                 <td>{p.master_target ?? '-'}</td>
                 <td>{formatMoney(p.project_value)}</td>

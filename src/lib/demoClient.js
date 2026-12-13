@@ -1,4 +1,4 @@
-import { costPerCandidate, missingItems, payableHours } from './projects'
+import { costPerCandidate, missingItems, payableHours, totalHours } from './projects'
 
 // A tiny in-memory stand-in for the Supabase client, used only in the dev server with the
 // dev identity switched on and no Supabase keys. It lets every screen be tried without a
@@ -93,6 +93,7 @@ const tables = {
   project_allocations: [],
   project_job_roles: [],
   project_tranches: [],
+  project_residential_rates: [],
   trades: [
     { id: 'tr-1', code: 'CARP', name: 'Carpenter' },
     { id: 'tr-2', code: 'TAIL', name: 'Tailor' },
@@ -205,7 +206,7 @@ function guardTenderUpdate(row, patch) {
 }
 
 // ---- Project rules (demo copy of database/010_projects.sql) ----
-const PROJECT_CHILDREN = ['project_states', 'project_allocations', 'project_job_roles', 'project_tranches', 'project_tps']
+const PROJECT_CHILDREN = ['project_residential_rates', 'project_states', 'project_allocations', 'project_job_roles', 'project_tranches', 'project_tps']
 const projectById = (id) => tables.projects.find((p) => p.id === id)
 const projectLabel = (p) => `${p.code} - ${p.name}`
 
@@ -213,7 +214,7 @@ export function projectMissing(projectId) {
   const rows = (t) => tables[t].filter((r) => r.project_id === projectId)
   return missingItems(projectById(projectId), {
     states: rows('project_states'), jobRoles: rows('project_job_roles'), allocations: rows('project_allocations'),
-    tranches: rows('project_tranches'), partners: rows('project_tps'),
+    tranches: rows('project_tranches'), partners: rows('project_tps'), rates: rows('project_residential_rates'),
   })
 }
 
@@ -341,9 +342,13 @@ class Query {
             const total = same.reduce((a, x) => a + Number(x.target || 0), 0) + Number(row.target || 0)
             if (total > master) return fail(`Total (${total}) cannot be more than the master target (${master})`)
           }
-          if (t === 'project_tranches') row.component = row.component ?? 'training'
+          if (t === 'project_tranches') {
+            row.component = row.component ?? 'training'
+            const total = tables.project_tranches.filter((x) => x.project_id === row.project_id && x.component === row.component).reduce((a, x) => a + Number(x.percent || 0), 0) + Number(row.percent || 0)
+            if (total > 100) return fail(`${row.component} payment tranches add up to ${total} percent; they cannot be more than 100`)
+          }
           if (t === 'project_tranches' && !(Number(row.percent) > 0 && Number(row.percent) <= 100)) return fail('new row violates check constraint "project_tranches_percent_check"')
-          if (t === 'project_job_roles') Object.assign(row, { payable_hours: payableHours(row), cost_per_candidate: costPerCandidate(row) })
+          if (t === 'project_job_roles') Object.assign(row, { payable_hours: payableHours(row), cost_per_candidate: costPerCandidate(row), total_hours: totalHours(row) })
           row.id = newId(t)
         } else if (t === 'project_documents') {
           if (!(isAvp() || has('ACCOUNTS'))) return fail('new row violates row-level security policy for table "project_documents"')

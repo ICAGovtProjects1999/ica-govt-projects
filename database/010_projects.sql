@@ -15,9 +15,11 @@ alter table public.projects
   add column if not exists department     text,
   add column if not exists project_value  numeric(16,2) check (project_value is null or project_value >= 0),
   add column if not exists master_target integer check (master_target is null or master_target > 0),
-  add column if not exists is_residential boolean not null default false,
-  add column if not exists residential_rate_per_day numeric(10,2) check (residential_rate_per_day is null or residential_rate_per_day >= 0),
-  add column if not exists residential_days integer check (residential_days is null or residential_days >= 0),
+  -- non_residential: training only. residential: every candidate stays at the centre.
+  -- both: some candidates in a batch opt for the residential facility and some do not.
+  add column if not exists stay_type text not null default 'non_residential' check (stay_type in ('non_residential','residential','both')),
+  -- Training days = total hours (theory + practical + OJT) / hours_per_day, rounded up, plus holidays.
+  add column if not exists hours_per_day numeric(4,1) not null default 8 check (hours_per_day > 0),
   add column if not exists approval_note  text,
   add column if not exists submitted_at   timestamptz;
 
@@ -43,11 +45,12 @@ create trigger projects_code_trg before insert on public.projects
 create table public.project_allocations (
   id          uuid primary key default gen_random_uuid(),
   project_id  uuid not null references public.projects(id) on delete cascade,
-  dimension   text not null check (dimension in ('district','gender','caste','poverty')),
+  dimension   text not null check (dimension in ('district','gender','caste','poverty','residential')),
   district_id uuid references public.districts(id),
   category    text,
   target      integer not null check (target >= 0),
   check ((dimension = 'district' and district_id is not null and category is null)
+      or (dimension = 'residential' and district_id is null and category in ('Residential','Non-residential'))
       or (dimension = 'gender'   and district_id is null and category in ('Male','Female','Transgender'))
       or (dimension = 'caste'    and district_id is null and category in ('General','OBC','SC','ST','Minority','Other'))
       or (dimension = 'poverty'  and district_id is null and category in ('BPL','APL')))
@@ -67,13 +70,34 @@ create table public.project_job_roles (
   ojt_hours        numeric(7,2) not null default 0 check (ojt_hours >= 0),
   ojt_paid         boolean not null default false,
   rate_per_hour    numeric(10,2) not null default 0 check (rate_per_hour >= 0),
+  -- Holidays added to the training days of a residential batch (entered by the AVP; may later go to the state coordinator).
+  holiday_days     integer not null default 0 check (holiday_days >= 0),
+  total_hours      numeric(8,2) generated always as (theory_hours + practical_hours + ojt_hours) stored,
   payable_hours    numeric(8,2) generated always as (theory_hours + practical_hours + case when ojt_paid then ojt_hours else 0 end) stored,
   cost_per_candidate numeric(14,2) generated always as ((theory_hours + practical_hours + case when ojt_paid then ojt_hours else 0 end) * rate_per_hour) stored,
   unique (project_id, trade_id)
 );
 
+-- ------------------------------------------------- residential rates by geography
+-- The residential rate per candidate per day depends on where the centre is, e.g. Category 1: Ahmedabad 375,
+-- Category 2: Mehsana 325, Category 3: Kheralu 250. A training centre picks the rate of its location.
+-- Residential cost per candidate = training days x rate per day (see project_job_roles for the days).
+create table public.project_residential_rates (
+  id            uuid primary key default gen_random_uuid(),
+  project_id    uuid not null references public.projects(id) on delete cascade,
+  category      text not null,
+  location      text not null,
+  rate_per_day  numeric(10,2) not null check (rate_per_day >= 0),
+  unique (project_id, location)
+);
+create index project_residential_rates_project_idx on public.project_residential_rates (project_id);
+
+-- A training centre says at creation whether it offers the residential facility. In a batch of 30, for
+-- example, 15 candidates may take it and 15 not; that count is recorded per batch (batch module).
+alter table public.training_centres add column if not exists offers_residential boolean not null default false;
+
 -- ---------------------------------------------------------- billing tranches
--- Residential projects: the residential cost per candidate = residential_rate_per_day x residential_days,
+-- Residential and mixed projects: residential cost per candidate = training days x residential rate per day (by location),
 -- billed in its own tranches (component = 'residential').
 -- Batch billing = candidates in the batch x cost per candidate. It is paid in tranches, each a
 -- percentage of the batch billing (e.g. 30 / 30 / 40). Later the Billing module raises each tranche
@@ -90,6 +114,10 @@ create table public.project_tranches (
   -- The batch and training centre stages are mapped to it later, so the Billing module can raise the tranche
   -- for a batch when its centre reaches the milestone.
   milestone   text,
+  -- The tranche falls due this many days after the milestone event happens for a batch (e.g. batch start date
+  -- + 10 days, certification date + 0, handholding report submission + 7). The date is worked out per batch
+  -- when the training centre records the event.
+  offset_days integer not null default 0 check (offset_days >= 0),
   created_at  timestamptz not null default now()
 );
 create index project_tranches_project_idx on public.project_tranches (project_id);
@@ -111,6 +139,7 @@ create index project_documents_project_idx on public.project_documents (project_
 alter table public.project_allocations enable row level security;
 alter table public.project_job_roles enable row level security;
 alter table public.project_tranches enable row level security;
+alter table public.project_residential_rates enable row level security;
 alter table public.project_documents enable row level security;
 
 -- ------------------------------------------------------------ readiness
@@ -136,7 +165,7 @@ begin
     if v_sum <> p.master_target then v := array_append(v, 'state-wise targets adding up to the master target (now ' || v_sum || ' of ' || p.master_target || ')'); end if;
     select coalesce(sum(target), 0) into v_sum from public.project_job_roles where project_id = p_project;
     if v_sum <> p.master_target then v := array_append(v, 'job role targets adding up to the master target (now ' || v_sum || ' of ' || p.master_target || ')'); end if;
-    foreach d in array array['district','gender','caste','poverty'] loop
+    foreach d in array array['district','gender','caste','poverty','residential'] loop
       select coalesce(sum(target), 0) into v_sum from public.project_allocations where project_id = p_project and dimension = d;
       if v_sum > 0 and v_sum <> p.master_target then
         v := array_append(v, d || '-wise targets adding up to the master target (now ' || v_sum || ' of ' || p.master_target || ')');
@@ -148,9 +177,9 @@ begin
   end if;
   select coalesce(sum(percent), 0) into v_pct from public.project_tranches where project_id = p_project and component = 'training';
   if v_pct <> 100 then v := array_append(v, 'training payment tranches adding up to 100 percent (now ' || v_pct || ')'); end if;
-  if p.is_residential then
-    if coalesce(p.residential_rate_per_day, 0) <= 0 or coalesce(p.residential_days, 0) <= 0 then
-      v := array_append(v, 'residential rate per day and number of days');
+  if p.stay_type <> 'non_residential' then
+    if not exists (select 1 from public.project_residential_rates where project_id = p_project) then
+      v := array_append(v, 'at least one residential rate per day');
     end if;
     select coalesce(sum(percent), 0) into v_pct from public.project_tranches where project_id = p_project and component = 'residential';
     if v_pct <> 100 then v := array_append(v, 'residential payment tranches adding up to 100 percent (now ' || v_pct || ')'); end if;
@@ -187,6 +216,18 @@ begin
   return null;
 end;
 $$;
+create or replace function app.project_tranche_cap()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare v_sum numeric;
+begin
+  select coalesce(sum(percent), 0) into v_sum from public.project_tranches where project_id = new.project_id and component = new.component;
+  if v_sum > 100 then
+    raise exception '% payment tranches add up to % percent; they cannot be more than 100', new.component, v_sum;
+  end if;
+  return null;
+end;
+$$;
+create trigger project_tranches_cap after insert or update on public.project_tranches for each row execute function app.project_tranche_cap();
 create trigger project_states_cap after insert or update on public.project_states for each row execute function app.project_cap_check();
 create trigger project_job_roles_cap after insert or update on public.project_job_roles for each row execute function app.project_cap_check();
 create trigger project_allocations_cap after insert or update on public.project_allocations for each row execute function app.project_cap_check();
@@ -309,6 +350,10 @@ create policy project_job_roles_read on public.project_job_roles
   for select to authenticated using (app.can_access_project(project_id));
 create policy project_job_roles_edit on public.project_job_roles
   for all to authenticated using (app.project_can_edit(project_id)) with check (app.project_can_edit(project_id));
+create policy project_residential_rates_read on public.project_residential_rates
+  for select to authenticated using (app.can_access_project(project_id));
+create policy project_residential_rates_edit on public.project_residential_rates
+  for all to authenticated using (app.project_can_edit(project_id)) with check (app.project_can_edit(project_id));
 create policy project_tranches_read on public.project_tranches
   for select to authenticated using (app.can_access_project(project_id));
 create policy project_tranches_edit on public.project_tranches
@@ -367,5 +412,6 @@ create trigger projects_notify_trg after update on public.projects
 -- ------------------------------------------------------------------ audit
 create trigger audit_project_allocations after insert or update or delete on public.project_allocations for each row execute function app.audit_row();
 create trigger audit_project_job_roles   after insert or update or delete on public.project_job_roles   for each row execute function app.audit_row();
+create trigger audit_project_residential_rates after insert or update or delete on public.project_residential_rates for each row execute function app.audit_row();
 create trigger audit_project_tranches    after insert or update or delete on public.project_tranches    for each row execute function app.audit_row();
 create trigger audit_project_documents  after insert or update or delete on public.project_documents  for each row execute function app.audit_row();

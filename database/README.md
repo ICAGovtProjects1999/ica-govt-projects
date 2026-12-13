@@ -21,7 +21,7 @@ Rules:
 | 007_tender_storage.sql | private `tender-docs` file bucket and its access rules (Supabase only) |
 | 009_notifications.sql | notifications for the AVP, Accounts, Payment team and BD when work moves to them (run after 008) |
 | 008_zones.sql | three zones with their states and union territories; pan-India tenders decided by Zone 1's AVP |
-| 010_projects.sql | project from a won tender, generated code, master target split (state, district, job role, gender, caste, BPL/APL), job roles with hours and cost per candidate, payment tranches (training and residential) tied to payment milestones, a cap so no split passes the master target, documents, completeness check before submit, approve / return rules, editing after approval and closure, notifications (run after 009) |
+| 010_projects.sql | project from a won tender, generated code, master target split (state, district, job role, gender, caste, BPL/APL), job roles with hours and cost per candidate, payment tranches (training and residential) tied to payment milestone events with days-after offsets, residential / non-residential / both with training days and rates by location, TC residential option, a cap so no split passes the master target, documents, completeness check before submit, approve / return rules, editing after approval and closure, notifications (run after 009) |
 | 011_project_storage.sql | private `project-docs` file bucket (Supabase only) |
 
 When a migration adds a table, add its `audit_row` trigger line in the same migration.
