@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../../auth/context'
 import { formatDate, formatMoney } from '../../lib/format'
-import { PROJECT_DOC_TYPES, PROJECT_STATUS, milestoneAmount, missingItems, projectPermissions } from '../../lib/projects'
+import { PROJECT_DOC_TYPES, PROJECT_STATUS, SPLITS, costPerCandidate, missingItems, payableHours, projectPermissions, roleValue } from '../../lib/projects'
+import BillingPreview from './BillingPreview'
 import { db } from '../../lib/supabase'
 
 const BUCKET = 'project-docs'
@@ -122,7 +123,9 @@ export default function ProjectDetail() {
   const { roles } = useAuth()
   const [project, setProject] = useState(null)
   const [states, setStates] = useState([])
-  const [milestones, setMilestones] = useState([])
+  const [jobRoles, setJobRoles] = useState([])
+  const [allocations, setAllocations] = useState([])
+  const [tranches, setTranches] = useState([])
   const [mapped, setMapped] = useState([])
   const [allPartners, setAllPartners] = useState([])
   const [docs, setDocs] = useState([])
@@ -131,21 +134,25 @@ export default function ProjectDetail() {
   const [note, setNote] = useState('')
 
   const load = useCallback(async () => {
-    const [p, s, m, t, d, tp] = await Promise.all([
+    const [p, s, jr, al, tr, t, d, tp] = await Promise.all([
       db.from('projects').select('*, schemes(name), tenders(tender_ref, title)').eq('id', id).maybeSingle(),
       db.from('project_states').select('state_id, target, states(name)').eq('project_id', id),
-      db.from('project_milestones').select('*').eq('project_id', id).order('seq'),
+      db.from('project_job_roles').select('*, trades(name)').eq('project_id', id),
+      db.from('project_allocations').select('*, districts(name)').eq('project_id', id),
+      db.from('project_tranches').select('*').eq('project_id', id).order('seq'),
       db.from('project_tps').select('tp_id, training_partners(name)').eq('project_id', id),
       db.from('project_documents').select('*').eq('project_id', id).order('uploaded_at', { ascending: false }),
       db.from('training_partners').select('id, name').eq('is_active', true).order('name'),
     ])
     setProject(p.data)
     setStates(s.data ?? [])
-    setMilestones(m.data ?? [])
+    setJobRoles(jr.data ?? [])
+    setAllocations(al.data ?? [])
+    setTranches(tr.data ?? [])
     setMapped(t.data ?? [])
     setDocs(d.data ?? [])
     setAllPartners(tp.data ?? [])
-    setError([p, s, m, t, d, tp].find((r) => r.error)?.error?.message ?? null)
+    setError([p, s, jr, al, tr, t, d, tp].find((r) => r.error)?.error?.message ?? null)
     setLoading(false)
   }, [id])
 
@@ -160,9 +167,11 @@ export default function ProjectDetail() {
   if (!project) return <div><p className="muted">Project not found, or you do not have access to it.</p><Link to="/projects">Back to projects</Link></div>
 
   const perms = projectPermissions(roles, project)
-  const missing = missingItems(project, states, milestones, mapped)
+  const missing = missingItems(project, { states, jobRoles, allocations, tranches, partners: mapped })
+  const master = Number(project.master_target || 0)
+  const total = (rows) => rows.reduce((a, r) => a + Number(r.target || 0), 0)
+  const totalRow = (value) => <tr key="total"><td><strong>Total</strong></td><td><strong>{value}</strong>{master > 0 && value !== master ? <span className="error-text"> (master target {master})</span> : ''}</td></tr>
   const st = PROJECT_STATUS[project.status]
-  const totalTarget = states.reduce((a, s) => a + Number(s.target || 0), 0)
 
   async function move(status, extra = {}) {
     setError(null)
@@ -175,6 +184,7 @@ export default function ProjectDetail() {
     ['Scheme', project.schemes?.name ?? '-'],
     ['Department / client', project.department ?? '-'],
     ['From tender', project.tenders ? <Link to={`/tenders/${project.tender_id}`}>{project.tenders.tender_ref} - {project.tenders.title}</Link> : 'Direct work order (no tender)'],
+    ['Master target', master > 0 ? `${master} candidates` : '-'],
     ['Project value', formatMoney(project.project_value)],
     ['Work order', project.work_order_no ? `${project.work_order_no} dated ${formatDate(project.work_order_date)}` : '-'],
     ['Project period', project.start_date ? `${formatDate(project.start_date)} to ${formatDate(project.end_date)}` : '-'],
@@ -200,33 +210,77 @@ export default function ProjectDetail() {
           {project.approved_at && <><dt>Approved on</dt><dd>{formatDate(project.approved_at)}</dd></>}
         </dl>
         {perms.edit && <div className="actions"><button type="button" className="secondary" onClick={() => navigate(`/projects/${id}/edit`)}>Edit project</button></div>}
+        {perms.edit && project.status !== 'draft' && <p className="muted">This project can still be edited. Every change is kept in the audit log.</p>}
+        {project.status === 'pending_approval' && <p className="muted">Editing is paused while the project waits for approval.</p>}
       </div>
 
       <div className="card">
-        <h2>Targets per state</h2>
+        <h2>Allocation of the master target ({master || '-'})</h2>
+        <h3>State-wise</h3>
         {states.length === 0 ? <p className="muted">No state added yet.</p> : (
           <table>
             <thead><tr><th>State</th><th>Target</th></tr></thead>
             <tbody>
               {states.map((s) => <tr key={s.state_id}><td>{s.states?.name}</td><td>{s.target ?? '-'}</td></tr>)}
-              <tr><td><strong>Total</strong></td><td><strong>{totalTarget}</strong></td></tr>
+              {totalRow(total(states))}
+            </tbody>
+          </table>
+        )}
+        {allocations.some((a) => a.dimension === 'district') && (
+          <>
+            <h3>District-wise</h3>
+            <table>
+              <thead><tr><th>District</th><th>Target</th></tr></thead>
+              <tbody>
+                {allocations.filter((a) => a.dimension === 'district').map((a) => <tr key={a.id ?? a.district_id}><td>{a.districts?.name}</td><td>{a.target}</td></tr>)}
+                {totalRow(total(allocations.filter((a) => a.dimension === 'district')))}
+              </tbody>
+            </table>
+          </>
+        )}
+        {SPLITS.filter((sp) => allocations.some((a) => a.dimension === sp.key)).map((sp) => (
+          <div key={sp.key}>
+            <h3>{sp.label}</h3>
+            <table>
+              <thead><tr><th>Category</th><th>Target</th></tr></thead>
+              <tbody>
+                {allocations.filter((a) => a.dimension === sp.key).map((a) => <tr key={a.id ?? a.category}><td>{a.category}</td><td>{a.target}</td></tr>)}
+                {totalRow(total(allocations.filter((a) => a.dimension === sp.key)))}
+              </tbody>
+            </table>
+          </div>
+        ))}
+      </div>
+
+      <div className="card">
+        <h2>Job roles and training hours</h2>
+        {jobRoles.length === 0 ? <p className="muted">No job role added yet.</p> : (
+          <table>
+            <thead><tr><th>Job role</th><th>Target</th><th>Theory</th><th>Practical</th><th>OJT</th><th>Payable hrs</th><th>Rate / hr</th><th>Cost per candidate</th><th>Value at target</th></tr></thead>
+            <tbody>
+              {jobRoles.map((r) => (
+                <tr key={r.id ?? r.trade_id}>
+                  <td>{r.trades?.name}</td><td>{r.target}</td><td>{r.theory_hours}</td><td>{r.practical_hours}</td>
+                  <td>{r.ojt_hours}{Number(r.ojt_hours) > 0 ? (r.ojt_paid ? ' (paid)' : ' (not paid)') : ''}</td>
+                  <td>{payableHours(r)}</td><td>{formatMoney(r.rate_per_hour)}</td><td>{formatMoney(costPerCandidate(r))}</td><td>{formatMoney(roleValue(r))}</td>
+                </tr>
+              ))}
+              <tr><td><strong>Total</strong></td><td><strong>{total(jobRoles)}</strong>{master > 0 && total(jobRoles) !== master ? <span className="error-text"> (master {master})</span> : ''}</td><td colSpan={6} /><td><strong>{formatMoney(jobRoles.reduce((a, r) => a + roleValue(r), 0))}</strong></td></tr>
             </tbody>
           </table>
         )}
       </div>
 
       <div className="card">
-        <h2>Billing milestones</h2>
-        {milestones.length === 0 ? <p className="muted">No milestone added yet.</p> : (
+        <h2>Billing tranches</h2>
+        {tranches.length === 0 ? <p className="muted">No tranche added yet.</p> : (
           <table>
-            <thead><tr><th>#</th><th>Milestone</th><th>% of value</th><th>Amount</th><th>Expected invoice date</th></tr></thead>
-            <tbody>
-              {milestones.map((m) => (
-                <tr key={m.id}><td>{m.seq}</td><td>{m.name}</td><td>{m.percent}%</td><td>{formatMoney(milestoneAmount(m.percent, project.project_value))}</td><td>{formatDate(m.expected_invoice_date)}</td></tr>
-              ))}
-            </tbody>
+            <thead><tr><th>#</th><th>Tranche</th><th>% of batch billing</th></tr></thead>
+            <tbody>{tranches.map((m) => <tr key={m.id ?? m.seq}><td>{m.seq}</td><td>{m.name}</td><td>{m.percent}%</td></tr>)}</tbody>
           </table>
         )}
+        <h3>Billing worked out for a batch</h3>
+        <BillingPreview jobRoles={jobRoles} tranches={tranches} nameOf={(r) => r.trades?.name ?? 'Job role'} />
       </div>
 
       <Partners project={project} mapped={mapped} allPartners={allPartners} canMap={perms.mapPartners} onChange={load} />

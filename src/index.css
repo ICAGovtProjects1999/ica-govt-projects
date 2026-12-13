@@ -80,3 +80,5 @@ label.inline { display: flex; align-items: center; gap: 6px; margin: 0; font-wei
 label.inline input[type="checkbox"] { width: auto; margin-right: 6px; }
 ul.plain { list-style: none; padding: 0; margin: 8px 0; }
 ul.plain li { padding: 4px 0; }
+.ok-text { color: #067647; }
+h3 { margin: 16px 0 6px; font-size: 1rem; }

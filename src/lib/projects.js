@@ -15,31 +15,64 @@ export const PROJECT_DOC_TYPES = {
   other: 'Other',
 }
 
-export function projectPermissions(roles, project, userId) {
+export const GENDERS = ['Male', 'Female', 'Transgender']
+export const CASTES = ['General', 'OBC', 'SC', 'ST', 'Minority', 'Other']
+export const POVERTY = ['BPL', 'APL']
+// Splits of the master target other than state-wise and job-role-wise (those two are always required).
+export const SPLITS = [
+  { key: 'gender', label: 'Gender-wise', categories: GENDERS },
+  { key: 'caste', label: 'Caste category-wise', categories: CASTES },
+  { key: 'poverty', label: 'BPL / APL-wise', categories: POVERTY },
+]
+
+export function projectPermissions(roles, project) {
   const avp = roles.includes('ZONE_COMMANDER')
   const admin = roles.includes('HO_ADMIN')
-  const draft = project?.status === 'draft'
+  const status = project?.status
+  const afterApproval = ['active', 'closed'].includes(status)
   return {
     create: avp,
-    edit: avp && draft,
-    submit: avp && draft,
-    approve: admin && project?.status === 'pending_approval' && project?.created_by !== userId,
-    close: admin && project?.status === 'active',
+    // Details stay editable after approval and after closure; only locked while waiting for approval.
+    edit: Boolean(project) && ((avp && status !== 'pending_approval') || (admin && afterApproval)),
+    submit: avp && status === 'draft',
+    approve: admin && status === 'pending_approval',
+    close: admin && status === 'active',
     upload: (avp || roles.includes('ACCOUNTS')) && Boolean(project),
-    mapPartners: avp && ['draft', 'active'].includes(project?.status),
+    mapPartners: Boolean(project) && ((avp && status !== 'pending_approval') || (admin && afterApproval)),
   }
 }
 
-// What is still missing before the AVP can submit the project (same list as the database check).
-export function missingItems(project, states, milestones, partners) {
+// Training hours a candidate is paid for: OJT counts only when the scheme pays for it.
+export const payableHours = (r) => Number(r.theory_hours || 0) + Number(r.practical_hours || 0) + (r.ojt_paid ? Number(r.ojt_hours || 0) : 0)
+// Cost per candidate for a job role = payable hours x rate per hour.
+export const costPerCandidate = (r) => payableHours(r) * Number(r.rate_per_hour || 0)
+// Value of the job role at its target = target x cost per candidate.
+export const roleValue = (r) => Number(r.target || 0) * costPerCandidate(r)
+
+const sum = (rows, key = 'target') => rows.reduce((a, r) => a + Number(r[key] || 0), 0)
+export const round2 = (n) => Math.round(n * 100) / 100
+
+// What is still missing before the AVP can submit (same list as app.project_missing in the database).
+export function missingItems(project, { states = [], jobRoles = [], allocations = [], tranches = [], partners = [] }) {
   const out = []
   if (!project.work_order_no || !project.work_order_date) out.push('work order number and date')
   if (!project.start_date || !project.end_date) out.push('start and end dates')
-  if (!states.some((s) => Number(s.target) > 0)) out.push('at least one state with a target')
-  const pct = milestones.reduce((a, m) => a + Number(m.percent || 0), 0)
-  if (Math.round(pct * 100) !== 10000) out.push(`billing milestones adding up to 100 percent (now ${Math.round(pct * 100) / 100})`)
+  const master = Number(project.master_target || 0)
+  if (master <= 0) {
+    out.push('master target (total number of candidates)')
+  } else {
+    const st = sum(states)
+    if (st !== master) out.push(`state-wise targets adding up to the master target (now ${st} of ${master})`)
+    const jr = sum(jobRoles)
+    if (jr !== master) out.push(`job role targets adding up to the master target (now ${jr} of ${master})`)
+    for (const dim of ['district', 'gender', 'caste', 'poverty']) {
+      const t = sum(allocations.filter((a) => a.dimension === dim))
+      if (t > 0 && t !== master) out.push(`${dim}-wise targets adding up to the master target (now ${t} of ${master})`)
+    }
+  }
+  if (jobRoles.some((r) => payableHours(r) <= 0 || Number(r.rate_per_hour || 0) <= 0)) out.push('training hours and rate per hour for every job role')
+  const pct = round2(sum(tranches, 'percent'))
+  if (pct !== 100) out.push(`billing tranches adding up to 100 percent (now ${pct})`)
   if (partners.length === 0) out.push('at least one mapped training partner')
   return out
 }
-
-export const milestoneAmount = (percent, value) => (value ? (Number(percent) / 100) * Number(value) : null)

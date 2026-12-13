@@ -1,14 +1,20 @@
 -- 010_projects.sql
 -- Why: Phase 2 stage 4 and 5. The AVP creates a project (from a won tender, or directly for a
--- work order), fills in targets per state, billing milestones and the mapped training partners,
--- and submits it for approval. HO Admin approves or returns it (never the creator). A project
--- cannot be submitted until it is complete, so nothing half-filled reaches approval.
+-- work order). The work order gives a master target (for example 5,000 candidates) which is split
+-- state-wise and job-role-wise (both required) and optionally district-wise, gender-wise,
+-- caste-category-wise and BPL/APL-wise; each split must add up to the master target. Each job role
+-- (trade) has theory, practical and OJT hours (OJT may be unpaid) and a per-hour rate, which gives
+-- the cost per candidate. Batch billing is candidates x cost per candidate, paid in tranches that
+-- are percentages of the batch billing. HO Admin approves or returns the project (never the
+-- creator). A project cannot be submitted until it is complete. After approval, and even after
+-- closure, it can still be edited (every change is in the audit log).
 -- Design doc: section 3 (stages 4 to 6, billing milestones) and section 5 (project record).
 
 alter table public.projects
   add column if not exists tender_id      uuid unique references public.tenders(id),
   add column if not exists department     text,
   add column if not exists project_value  numeric(16,2) check (project_value is null or project_value >= 0),
+  add column if not exists master_target integer check (master_target is null or master_target > 0),
   add column if not exists approval_note  text,
   add column if not exists submitted_at   timestamptz;
 
@@ -28,19 +34,56 @@ $$;
 create trigger projects_code_trg before insert on public.projects
   for each row execute function app.projects_set_code();
 
--- ------------------------------------------------------- billing milestones
--- Each milestone later drives the invoice and receipt flags (invoice within 7 / 15 days,
--- payment within 30 / 90 days) in the Billing module.
-create table public.project_milestones (
-  id                    uuid primary key default gen_random_uuid(),
-  project_id            uuid not null references public.projects(id) on delete cascade,
-  seq                   integer not null default 1,
-  name                  text not null,
-  percent               numeric(5,2) not null check (percent > 0 and percent <= 100),
-  expected_invoice_date date,
-  created_at            timestamptz not null default now()
+-- ------------------------------------------------- allocation of the master target
+-- State-wise targets live in project_states. Everything else is here. A split that is used must add
+-- up to the master target (checked at submit; shown on screen while editing).
+create table public.project_allocations (
+  id          uuid primary key default gen_random_uuid(),
+  project_id  uuid not null references public.projects(id) on delete cascade,
+  dimension   text not null check (dimension in ('district','gender','caste','poverty')),
+  district_id uuid references public.districts(id),
+  category    text,
+  target      integer not null check (target >= 0),
+  check ((dimension = 'district' and district_id is not null and category is null)
+      or (dimension = 'gender'   and district_id is null and category in ('Male','Female','Transgender'))
+      or (dimension = 'caste'    and district_id is null and category in ('General','OBC','SC','ST','Minority','Other'))
+      or (dimension = 'poverty'  and district_id is null and category in ('BPL','APL')))
 );
-create index project_milestones_project_idx on public.project_milestones (project_id);
+create unique index project_allocations_uq on public.project_allocations (project_id, dimension, coalesce(district_id::text, category));
+
+-- -------------------------------------------------------- job roles (trades)
+-- Each job role has its own training hours. cost_per_candidate = payable hours x rate per hour;
+-- OJT hours count only when ojt_paid is true (some schemes do not pay for OJT).
+create table public.project_job_roles (
+  id               uuid primary key default gen_random_uuid(),
+  project_id       uuid not null references public.projects(id) on delete cascade,
+  trade_id         uuid not null references public.trades(id),
+  target           integer not null check (target >= 0),
+  theory_hours     numeric(7,2) not null default 0 check (theory_hours >= 0),
+  practical_hours  numeric(7,2) not null default 0 check (practical_hours >= 0),
+  ojt_hours        numeric(7,2) not null default 0 check (ojt_hours >= 0),
+  ojt_paid         boolean not null default false,
+  rate_per_hour    numeric(10,2) not null default 0 check (rate_per_hour >= 0),
+  payable_hours    numeric(8,2) generated always as (theory_hours + practical_hours + case when ojt_paid then ojt_hours else 0 end) stored,
+  cost_per_candidate numeric(14,2) generated always as ((theory_hours + practical_hours + case when ojt_paid then ojt_hours else 0 end) * rate_per_hour) stored,
+  unique (project_id, trade_id)
+);
+
+-- ---------------------------------------------------------- billing tranches
+-- Batch billing = candidates in the batch x cost per candidate. It is paid in tranches, each a
+-- percentage of the batch billing (e.g. 30 / 30 / 40). Later the Billing module raises each tranche
+-- per batch and drives the invoice and receipt flags (7 / 15 days to invoice, 30 / 90 days to receive).
+create table public.project_tranches (
+  id          uuid primary key default gen_random_uuid(),
+  project_id  uuid not null references public.projects(id) on delete cascade,
+  seq         integer not null default 1,
+  name        text not null,
+  percent     numeric(5,2) not null check (percent > 0 and percent <= 100),
+  created_at  timestamptz not null default now()
+);
+create index project_tranches_project_idx on public.project_tranches (project_id);
+create index project_allocations_project_idx on public.project_allocations (project_id);
+create index project_job_roles_project_idx on public.project_job_roles (project_id);
 
 create table public.project_documents (
   id           uuid primary key default gen_random_uuid(),
@@ -54,7 +97,9 @@ create table public.project_documents (
 );
 create index project_documents_project_idx on public.project_documents (project_id);
 
-alter table public.project_milestones enable row level security;
+alter table public.project_allocations enable row level security;
+alter table public.project_job_roles enable row level security;
+alter table public.project_tranches enable row level security;
 alter table public.project_documents enable row level security;
 
 -- ------------------------------------------------------------ readiness
@@ -67,27 +112,46 @@ declare
   p public.projects%rowtype;
   v text[] := '{}';
   v_pct numeric;
+  v_sum bigint;
+  d text;
 begin
   select * into p from public.projects where id = p_project;
   if p.work_order_no is null or p.work_order_date is null then v := array_append(v, 'work order number and date'); end if;
   if p.start_date is null or p.end_date is null then v := array_append(v, 'start and end dates'); end if;
-  if not exists (select 1 from public.project_states where project_id = p_project and coalesce(target, 0) > 0) then
-    v := array_append(v, 'at least one state with a target');
+  if coalesce(p.master_target, 0) <= 0 then
+    v := array_append(v, 'master target (total number of candidates)');
+  else
+    select coalesce(sum(target), 0) into v_sum from public.project_states where project_id = p_project;
+    if v_sum <> p.master_target then v := array_append(v, 'state-wise targets adding up to the master target (now ' || v_sum || ' of ' || p.master_target || ')'); end if;
+    select coalesce(sum(target), 0) into v_sum from public.project_job_roles where project_id = p_project;
+    if v_sum <> p.master_target then v := array_append(v, 'job role targets adding up to the master target (now ' || v_sum || ' of ' || p.master_target || ')'); end if;
+    foreach d in array array['district','gender','caste','poverty'] loop
+      select coalesce(sum(target), 0) into v_sum from public.project_allocations where project_id = p_project and dimension = d;
+      if v_sum > 0 and v_sum <> p.master_target then
+        v := array_append(v, d || '-wise targets adding up to the master target (now ' || v_sum || ' of ' || p.master_target || ')');
+      end if;
+    end loop;
   end if;
-  select coalesce(sum(percent), 0) into v_pct from public.project_milestones where project_id = p_project;
-  if v_pct <> 100 then v := array_append(v, ('billing milestones adding up to 100 percent (now ' || v_pct || ')')); end if;
+  if exists (select 1 from public.project_job_roles where project_id = p_project and (payable_hours <= 0 or rate_per_hour <= 0)) then
+    v := array_append(v, 'training hours and rate per hour for every job role');
+  end if;
+  select coalesce(sum(percent), 0) into v_pct from public.project_tranches where project_id = p_project;
+  if v_pct <> 100 then v := array_append(v, 'billing tranches adding up to 100 percent (now ' || v_pct || ')'); end if;
   if not exists (select 1 from public.project_tps where project_id = p_project) then v := array_append(v, 'at least one mapped training partner'); end if;
   return v;
 end;
 $$;
 
 -- --------------------------------------------------------- status rules
--- Maker-checker and workflow:
+-- Workflow:
 --  draft -> pending_approval : the AVP who created it, once complete (project_missing is empty)
 --  pending_approval -> active : HO Admin only, never the creator
 --  pending_approval -> draft  : HO Admin returns it with a note
 --  active -> closed           : HO Admin
--- HO Admin changes only the status and approval columns, never the project details.
+-- Details (and the target split, job roles, tranches, partners) can be edited in draft, after approval
+-- and after closure, by the AVP, and by HO Admin once the project is active or closed. They are locked
+-- only while the project waits for approval, so the approver reviews a stable record. Every edit is
+-- in the audit log.
 create or replace function app.projects_approval_guard()
 returns trigger
 language plpgsql
@@ -100,12 +164,13 @@ declare
   v_cols  text[] := array['status','approved_by','approved_at','approval_note','submitted_at','updated_at'];
   v_missing text[];
 begin
-  if v_admin and not v_avp and (to_jsonb(new) - v_cols) is distinct from (to_jsonb(old) - v_cols) then
-    raise exception 'HO Admin approves or returns a project but does not edit its details';
-  end if;
-  if old.status in ('pending_approval','active','closed') and not v_admin
-     and (to_jsonb(new) - v_cols) is distinct from (to_jsonb(old) - v_cols) then
-    raise exception 'A submitted project cannot be edited until it is returned';
+  if (to_jsonb(new) - v_cols) is distinct from (to_jsonb(old) - v_cols) then
+    if old.status = 'pending_approval' then
+      raise exception 'The project is waiting for approval. It can be edited again once it is returned or approved';
+    end if;
+    if v_admin and not v_avp and old.status = 'draft' then
+      raise exception 'HO Admin does not edit a draft project';
+    end if;
   end if;
 
   if new.status is distinct from old.status then
@@ -146,6 +211,7 @@ drop policy if exists projects_read on public.projects;
 create policy projects_read on public.projects
   for select to authenticated using (created_by = auth.uid() or app.can_access_project(id));
 
+-- Admin updates (approve, return, close, and edit after approval); the guard stops edits to a draft or pending project.
 create policy projects_admin_update on public.projects
   for update to authenticated using (app.is_admin()) with check (app.is_admin());
 
@@ -158,40 +224,51 @@ create policy projects_zone_insert on public.projects
          app.can_decide_tender(tender_id)
          and exists (select 1 from public.tenders t where t.id = tender_id and t.status = 'won')))
   );
+-- The creating AVP edits and submits; other AVPs with access to the project edit it once it is active or closed.
 create policy projects_zone_update on public.projects
   for update to authenticated
-  using (app.has_role('ZONE_COMMANDER') and created_by = auth.uid() and status = 'draft')
-  with check (app.has_role('ZONE_COMMANDER') and created_by = auth.uid() and status in ('draft','pending_approval'));
+  using (app.has_role('ZONE_COMMANDER')
+         and ((created_by = auth.uid() and status in ('draft','active','closed'))
+              or (status in ('active','closed') and app.can_access_project(id))))
+  with check (app.has_role('ZONE_COMMANDER')
+         and status in ('draft','pending_approval','active','closed'));
 
--- States, milestones: editable by the creating AVP only while the project is a draft.
+-- Who may change the parts of a project (states, split, job roles, tranches, partners).
+create or replace function app.project_can_edit(p_project uuid)
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from public.projects p
+    where p.id = p_project and p.status <> 'pending_approval'
+      and ((app.has_role('ZONE_COMMANDER')
+            and (p.created_by = auth.uid() or (p.status in ('active','closed') and app.can_access_project(p.id))))
+        or (app.is_admin() and p.status in ('active','closed')))
+  );
+$$;
+
 drop policy if exists project_states_admin_write on public.project_states;
 drop policy if exists project_states_zone_write on public.project_states;
-create or replace function app.project_is_editable(p_project uuid)
-returns boolean language sql stable security definer set search_path = public as $$
-  select exists (select 1 from public.projects where id = p_project and created_by = auth.uid() and status = 'draft');
-$$;
-create policy project_states_zone_write on public.project_states
+create policy project_states_edit on public.project_states
   for all to authenticated
-  using (app.has_role('ZONE_COMMANDER') and app.project_is_editable(project_id))
-  with check (app.has_role('ZONE_COMMANDER') and app.project_is_editable(project_id)
-              and app.in_state_scope(state_id));
+  using (app.project_can_edit(project_id))
+  with check (app.project_can_edit(project_id) and app.in_state_scope(state_id));
 
-create policy project_milestones_read on public.project_milestones
+create policy project_allocations_read on public.project_allocations
   for select to authenticated using (app.can_access_project(project_id));
-create policy project_milestones_zone_write on public.project_milestones
-  for all to authenticated
-  using (app.has_role('ZONE_COMMANDER') and app.project_is_editable(project_id))
-  with check (app.has_role('ZONE_COMMANDER') and app.project_is_editable(project_id));
+create policy project_allocations_edit on public.project_allocations
+  for all to authenticated using (app.project_can_edit(project_id)) with check (app.project_can_edit(project_id));
+create policy project_job_roles_read on public.project_job_roles
+  for select to authenticated using (app.can_access_project(project_id));
+create policy project_job_roles_edit on public.project_job_roles
+  for all to authenticated using (app.project_can_edit(project_id)) with check (app.project_can_edit(project_id));
+create policy project_tranches_read on public.project_tranches
+  for select to authenticated using (app.can_access_project(project_id));
+create policy project_tranches_edit on public.project_tranches
+  for all to authenticated using (app.project_can_edit(project_id)) with check (app.project_can_edit(project_id));
 
--- Training partners: mapped by the AVP while the project is a draft or active.
 drop policy if exists project_tps_admin_write on public.project_tps;
 drop policy if exists project_tps_zone_write on public.project_tps;
-create policy project_tps_zone_write on public.project_tps
-  for all to authenticated
-  using (app.has_role('ZONE_COMMANDER') and app.can_access_project(project_id)
-         and exists (select 1 from public.projects p where p.id = project_id and p.status in ('draft','active')))
-  with check (app.has_role('ZONE_COMMANDER') and app.can_access_project(project_id)
-         and exists (select 1 from public.projects p where p.id = project_id and p.status in ('draft','active')));
+create policy project_tps_edit on public.project_tps
+  for all to authenticated using (app.project_can_edit(project_id)) with check (app.project_can_edit(project_id));
 
 create policy project_documents_read on public.project_documents
   for select to authenticated using (app.can_access_project(project_id));
@@ -239,5 +316,7 @@ create trigger projects_notify_trg after update on public.projects
   for each row execute function app.projects_notify();
 
 -- ------------------------------------------------------------------ audit
-create trigger audit_project_milestones after insert or update or delete on public.project_milestones for each row execute function app.audit_row();
+create trigger audit_project_allocations after insert or update or delete on public.project_allocations for each row execute function app.audit_row();
+create trigger audit_project_job_roles   after insert or update or delete on public.project_job_roles   for each row execute function app.audit_row();
+create trigger audit_project_tranches    after insert or update or delete on public.project_tranches    for each row execute function app.audit_row();
 create trigger audit_project_documents  after insert or update or delete on public.project_documents  for each row execute function app.audit_row();

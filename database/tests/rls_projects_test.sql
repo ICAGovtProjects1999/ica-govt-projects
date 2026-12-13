@@ -17,12 +17,14 @@ grant usage on all sequences in schema public to authenticated;
 grant execute on all functions in schema app to authenticated;
 grant execute on all functions in schema public to authenticated;
 insert into training_partners(name) values ('Partner One');
+insert into trades(code,name) values ('CARP','Carpenter');
 create function pg_temp.as_user(u text) returns void language plpgsql as $$ begin perform set_config('request.jwt.claim.sub', u, false); end $$;
 -- tenders: one won (GJ), one still in go
 reset role;
 insert into tenders(tender_ref,title,department,state_id,status,assigned_to,entered_by)
  values ('W1','Won GJ','GSDM',(select id from states where code='GJ'),'won','00000000-0000-0000-0000-0000000000c2','00000000-0000-0000-0000-0000000000c1'),
         ('G1','Go GJ','GSDM',(select id from states where code='GJ'),'go','00000000-0000-0000-0000-0000000000c2','00000000-0000-0000-0000-0000000000c1');
+select id as tr1 from trades limit 1 \gset
 select id as tp1 from training_partners limit 1 \gset
 select id as w1 from tenders where tender_ref='W1' \gset
 select id as g1 from tenders where tender_ref='G1' \gset
@@ -50,22 +52,34 @@ select pg_temp.as_user('00000000-0000-0000-0000-0000000000c2');
 \echo '--- submit while incomplete (expect error listing what is missing)'
 update projects set status='pending_approval' where name='GJ Project';
 update projects set work_order_no='WO/1', work_order_date='2026-12-01', start_date='2026-12-15', end_date='2027-12-14' where name='GJ Project';
-insert into project_states(project_id,state_id,target) select id,(select id from states where code='GJ'),500 from projects where name='GJ Project';
+update projects set master_target=500 where name='GJ Project';
+insert into project_states(project_id,state_id,target) select id,(select id from states where code='GJ'),400 from projects where name='GJ Project';
 \echo '--- state outside the AVP zone (expect error)'
 insert into project_states(project_id,state_id,target) select id,(select id from states where code='RJ'),100 from projects where name='GJ Project';
-insert into project_milestones(project_id,seq,name,percent) select id,1,'Mobilisation',30 from projects where name='GJ Project';
+insert into project_job_roles(project_id,trade_id,target,theory_hours,practical_hours,ojt_hours,ojt_paid,rate_per_hour) select id,:'tr1',500,40,160,100,false,30 from projects where name='GJ Project';
+\echo '--- cost per candidate: OJT unpaid -> (40+160)*30 = 6000 (expect 6000, 200 payable hours)'
+select payable_hours, cost_per_candidate from project_job_roles;
+update project_job_roles set ojt_paid=true;
+\echo '--- OJT paid -> (40+160+100)*30 = 9000 (expect 9000)'
+select cost_per_candidate from project_job_roles;
+insert into project_allocations(project_id,dimension,category,target) select id,'gender','Female',250 from projects where name='GJ Project';
+\echo '--- invalid category (expect error)'
+insert into project_allocations(project_id,dimension,category,target) select id,'poverty','Rich',10 from projects where name='GJ Project';
+insert into project_tranches(project_id,seq,name,percent) select id,1,'Tranche 1',30 from projects where name='GJ Project';
 \echo '--- percent 0 (expect error)'
-insert into project_milestones(project_id,seq,name,percent) select id,9,'zero',0 from projects where name='GJ Project';
-insert into project_milestones(project_id,seq,name,percent) select id,2,'Completion',60 from projects where name='GJ Project';
-\echo '--- milestones add to 90 (expect error on submit)'
-update projects set status='pending_approval' where name='GJ Project';
-update project_milestones set percent=70 where name='Completion';
+insert into project_tranches(project_id,seq,name,percent) select id,9,'zero',0 from projects where name='GJ Project';
+insert into project_tranches(project_id,seq,name,percent) select id,2,'Tranche 2',60 from projects where name='GJ Project';
 insert into project_tps(project_id,tp_id) select p.id,:'tp1' from projects p where p.name='GJ Project';
+\echo '--- submit: states 400 of 500, gender 250 of 500, tranches 90 (expect error listing all three)'
+update projects set status='pending_approval' where name='GJ Project';
+update project_states set target=500;
+update project_allocations set target=500;
+update project_tranches set percent=70 where name='Tranche 2';
 \echo '--- submit complete project (expect ok)'
 update projects set status='pending_approval' where name='GJ Project';
-\echo '--- editing after submit (expect 0 rows / error)'
+\echo '--- editing while waiting for approval (expect error / 0 rows)'
 update projects set name='changed' where name='GJ Project';
-delete from project_milestones;
+delete from project_tranches;
 \echo '--- Admin sees it, cannot edit details (expect error), notification exists'
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000c5');
 select 'admin sees projects', count(*) from projects;
@@ -87,11 +101,22 @@ update projects set status='active' where name='GJ Project';
 select code,status,approved_by is not null as approved from projects;
 \echo '--- Accounts notified of approval'
 reset role; select 'acc notified', count(*) from notifications where user_id='00000000-0000-0000-0000-0000000000c4' and message like 'Project approved%'; set role authenticated;
-\echo '--- Admin closes (ok); invalid jump active->draft by AVP (expect error)'
+\echo '--- AVP edits the approved (active) project (expect ok: master target and a tranche)'
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000c2');
+update projects set name='GJ Project (revised)' where name='GJ Project';
+update project_tranches set name='Final tranche' where seq=2;
+select name from projects;
+\echo '--- invalid jump active->draft by AVP (expect error)'
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000c2');
 update projects set status='draft' where name='GJ Project';
 
 \echo '--- Admin closes (ok)'
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000c5');
-update projects set status='closed' where name='GJ Project';
+update projects set status='closed' where code like 'PRJ%';
 select status from projects;
+\echo '--- after closure: AVP can still edit (expect ok), admin can edit (ok)'
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000c2');
+update projects set department='GSDM revised' where code like 'PRJ%';
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000c5');
+update projects set department='GSDM admin fix' where code like 'PRJ%';
+select department from projects;

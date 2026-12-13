@@ -1,3 +1,5 @@
+import { costPerCandidate, missingItems, payableHours } from './projects'
+
 // A tiny in-memory stand-in for the Supabase client, used only in the dev server with the
 // dev identity switched on and no Supabase keys. It lets every screen be tried without a
 // database. Data lives in the browser tab and resets on reload. It copies the main business
@@ -88,7 +90,25 @@ const tables = {
   ],
   projects: [],
   project_states: [],
-  project_milestones: [],
+  project_allocations: [],
+  project_job_roles: [],
+  project_tranches: [],
+  trades: [
+    { id: 'tr-1', code: 'CARP', name: 'Carpenter' },
+    { id: 'tr-2', code: 'TAIL', name: 'Tailor' },
+    { id: 'tr-3', code: 'POTT', name: 'Potter' },
+    { id: 'tr-4', code: 'BLKS', name: 'Blacksmith' },
+    { id: 'tr-5', code: 'MASN', name: 'Mason' },
+    { id: 'tr-6', code: 'GLDS', name: 'Goldsmith' },
+  ],
+  districts: [
+    { id: 'di-1', state_id: stateId('GJ'), code: 'AHMEDABAD', name: 'Ahmedabad' },
+    { id: 'di-2', state_id: stateId('GJ'), code: 'SURAT', name: 'Surat' },
+    { id: 'di-3', state_id: stateId('GJ'), code: 'RAJKOT', name: 'Rajkot' },
+    { id: 'di-4', state_id: stateId('WB'), code: 'HOOGHLY', name: 'Hooghly' },
+    { id: 'di-5', state_id: stateId('WB'), code: 'MURSHIDABAD', name: 'Murshidabad' },
+    { id: 'di-6', state_id: stateId('KA'), code: 'TUMAKURU', name: 'Tumakuru' },
+  ],
   project_tps: [],
   project_documents: [],
   tender_documents: [
@@ -100,6 +120,9 @@ const RELATIONS = {
   tenders: { states: { fk: 'state_id', table: 'states' }, schemes: { fk: 'scheme_id', table: 'schemes' } },
   states: { zones: { fk: 'zone_id', table: 'zones' } },
   tender_payment_requests: { tenders: { fk: 'tender_id', table: 'tenders' } },
+  project_job_roles: { trades: { fk: 'trade_id', table: 'trades' } },
+  project_allocations: { districts: { fk: 'district_id', table: 'districts' } },
+  districts: { states: { fk: 'state_id', table: 'states' } },
   projects: { schemes: { fk: 'scheme_id', table: 'schemes' }, tenders: { fk: 'tender_id', table: 'tenders' } },
   project_states: { states: { fk: 'state_id', table: 'states' } },
   project_tps: { training_partners: { fk: 'tp_id', table: 'training_partners' } },
@@ -182,20 +205,16 @@ function guardTenderUpdate(row, patch) {
 }
 
 // ---- Project rules (demo copy of database/010_projects.sql) ----
-const PROJECT_CHILDREN = ['project_states', 'project_milestones', 'project_tps']
+const PROJECT_CHILDREN = ['project_states', 'project_allocations', 'project_job_roles', 'project_tranches', 'project_tps']
 const projectById = (id) => tables.projects.find((p) => p.id === id)
 const projectLabel = (p) => `${p.code} - ${p.name}`
 
 export function projectMissing(projectId) {
-  const p = projectById(projectId)
-  const out = []
-  if (!p.work_order_no || !p.work_order_date) out.push('work order number and date')
-  if (!p.start_date || !p.end_date) out.push('start and end dates')
-  if (!tables.project_states.some((r) => r.project_id === projectId && Number(r.target) > 0)) out.push('at least one state with a target')
-  const pct = tables.project_milestones.filter((r) => r.project_id === projectId).reduce((a, r) => a + Number(r.percent), 0)
-  if (pct !== 100) out.push(`billing milestones adding up to 100 percent (now ${pct})`)
-  if (!tables.project_tps.some((r) => r.project_id === projectId)) out.push('at least one mapped training partner')
-  return out
+  const rows = (t) => tables[t].filter((r) => r.project_id === projectId)
+  return missingItems(projectById(projectId), {
+    states: rows('project_states'), jobRoles: rows('project_job_roles'), allocations: rows('project_allocations'),
+    tranches: rows('project_tranches'), partners: rows('project_tps'),
+  })
 }
 
 function notifyProject(roles, projectId, kind, message) {
@@ -222,8 +241,10 @@ function insertProject(row) {
 
 function guardProjectUpdate(row, patch) {
   const detail = Object.keys(patch).filter((k) => !['status', 'approval_note', 'updated_at'].includes(k) && patch[k] !== row[k])
-  if (isAdmin() && detail.length) return 'HO Admin approves or returns a project but does not edit its details'
-  if (row.status !== 'draft' && detail.length) return 'A submitted project cannot be edited until it is returned'
+  if (detail.length) {
+    if (row.status === 'pending_approval') return 'The project is waiting for approval. It can be edited again once it is returned or approved'
+    if (isAdmin() && row.status === 'draft') return 'HO Admin does not edit a draft project'
+  }
   if (!patch.status || patch.status === row.status) return isAvp() || isAdmin() ? null : 'Not allowed'
   const to = patch.status
   if (row.status === 'draft' && to === 'pending_approval') {
@@ -258,12 +279,12 @@ function afterProjectStatus(row, before) {
   if (row.status === 'closed') notifyProject(['ACCOUNTS'], row.id, 'info', `Project closed: ${lab}.`)
 }
 
-// Children (states, milestones, partners) can be changed by the AVP only while the project is a draft
-// (partners also while active).
+// Parts of a project (states, split, job roles, tranches, partners) can be changed by the AVP in draft,
+// active and closed, and by HO Admin when active or closed; never while waiting for approval.
 function childAllowed(table, projectId) {
   const p = projectById(projectId)
-  if (!p || !isAvp()) return false
-  return table === 'project_tps' ? ['draft', 'active'].includes(p.status) : p.status === 'draft'
+  if (!p || p.status === 'pending_approval') return false
+  return isAvp() || (isAdmin() && ['active', 'closed'].includes(p.status))
 }
 
 class Query {
@@ -313,13 +334,18 @@ class Query {
           if (problem) return problem
         } else if (PROJECT_CHILDREN.includes(t)) {
           if (!childAllowed(t, row.project_id)) return fail(`new row violates row-level security policy for table "${t}"`)
-          if (t === 'project_milestones' && !(Number(row.percent) > 0 && Number(row.percent) <= 100)) return fail('new row violates check constraint "project_milestones_percent_check"')
+          if (t === 'project_tranches' && !(Number(row.percent) > 0 && Number(row.percent) <= 100)) return fail('new row violates check constraint "project_tranches_percent_check"')
+          if (t === 'project_job_roles') Object.assign(row, { payable_hours: payableHours(row), cost_per_candidate: costPerCandidate(row) })
           row.id = newId(t)
         } else if (t === 'project_documents') {
           if (!(isAvp() || has('ACCOUNTS'))) return fail('new row violates row-level security policy for table "project_documents"')
           Object.assign(row, { id: newId('d'), uploaded_by: demoRole, uploaded_at: new Date().toISOString() })
         } else if (t === 'tender_documents') {
           Object.assign(row, { id: newId('d'), uploaded_by: demoRole, uploaded_at: new Date().toISOString() })
+        } else if (t === 'trades' || t === 'districts') {
+          if (!isAdmin()) return fail(`new row violates row-level security policy for table "${t}"`)
+          if (tables[t].some((x) => x.code === row.code && (t === 'trades' || x.state_id === row.state_id))) return fail(`duplicate key value violates unique constraint "${t}_code_key"`, '23505')
+          row.id = newId(t)
         } else if (t === 'schemes') {
           if (!isAdmin()) return fail('new row violates row-level security policy for table "schemes"')
           if (tables.schemes.some((x) => x.code === row.code)) return fail('duplicate key value violates unique constraint "schemes_code_key"', '23505')
