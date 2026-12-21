@@ -115,22 +115,49 @@ update projects set status='active' where name='GJ Project';
 select code,status,approved_by is not null as approved from projects;
 \echo '--- Accounts notified of approval'
 reset role; select 'acc notified', count(*) from notifications where user_id='00000000-0000-0000-0000-0000000000c4' and message like 'Project approved%'; set role authenticated;
-\echo '--- AVP edits the approved (active) project (expect ok: master target and a tranche)'
+\echo '--- direct edit of an approved project is refused (expect error x2: project and tranche)'
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000c2');
+update projects set name='sneaky' where name='GJ Project';
+update project_tranches set name='sneaky' where seq=2;
+\echo '--- Admin cannot start the edit (expect error); AVP starts it (ok, on hold = revising)'
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000c5');
+update projects set status='revising' where name='GJ Project';
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000c2');
+update projects set status='revising' where name='GJ Project';
+select status, resume_status from projects;
+\echo '--- AVP edits while revising (ok); admin cannot edit (expect error / 0 rows)'
 update projects set name='GJ Project (revised)' where name='GJ Project';
 update project_tranches set name='Final tranche' where seq=2;
-select name from projects;
-\echo '--- invalid jump active->draft by AVP (expect error)'
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000c5');
+update projects set name='admin edit' where name='GJ Project (revised)';
+update project_tranches set name='admin tranche' where seq=2;
+\echo '--- AVP submits changes (ok); then nobody can edit (expect error x2)'
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000c2');
-update projects set status='draft' where name='GJ Project';
+update projects set status='pending_approval' where name='GJ Project (revised)';
+update projects set name='more' where name='GJ Project (revised)';
+update project_tranches set name='more' where seq=2;
+select status, resume_status from projects;
+reset role; select 'admin notified of changes', count(*) from notifications where user_id='00000000-0000-0000-0000-0000000000c5' and message like 'Changes to project%'; set role authenticated;
+\echo '--- Admin returns changes without reason (error), with reason (ok -> revising)'
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000c5');
+update projects set status='revising' where name='GJ Project (revised)';
+update projects set status='revising', approval_note='Check tranche' where name='GJ Project (revised)';
+select status from projects;
+\echo '--- AVP resubmits, admin approves -> back to active, resume cleared'
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000c2');
+update projects set status='pending_approval' where name='GJ Project (revised)';
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000c5');
+update projects set status='active' where name='GJ Project (revised)';
+select name, status, resume_status from projects;
 
 \echo '--- Admin closes (ok)'
-select pg_temp.as_user('00000000-0000-0000-0000-0000000000c5');
 update projects set status='closed' where code like 'PRJ%';
 select status from projects;
-\echo '--- after closure: AVP can still edit (expect ok), admin can edit (ok)'
+\echo '--- closed project: AVP revises, submits; admin approves back to closed'
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000c2');
+update projects set status='revising' where code like 'PRJ%';
 update projects set department='GSDM revised' where code like 'PRJ%';
+update projects set status='pending_approval' where code like 'PRJ%';
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000c5');
-update projects set department='GSDM admin fix' where code like 'PRJ%';
-select department from projects;
+update projects set status='closed' where code like 'PRJ%';
+select department, status, resume_status from projects;

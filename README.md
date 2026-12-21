@@ -31,7 +31,7 @@ Copy `.env.example` to `.env` for local values. Never commit `.env`.
 
 1. Run `database/001` to `005` in the Supabase SQL editor, in order.
 2. In Authentication, create the first user. A profile row is created automatically.
-3. Make that user HO Admin (SQL editor, as the project owner):
+3. Make that user Head - Govt Projects (SQL editor, as the project owner):
    ```sql
    insert into public.user_scopes (user_id, role_code, scope_type)
    select id, 'HO_ADMIN', 'global' from public.profiles where email = 'you@example.com';

@@ -18,6 +18,7 @@ export function AuthProvider({ children }) {
   const [session, setSession] = useState(null)
   const [access, setAccess] = useState({ profile: null, scopes: [] })
   const [devRole, setDevRole] = useState(null)
+  const [devZone, setDevZone] = useState(null)
   const [loading, setLoading] = useState(Boolean(supabase))
   const [error, setError] = useState(null)
 
@@ -73,7 +74,7 @@ export function AuthProvider({ children }) {
 
   const value = useMemo(() => {
     const devActive = DEV_IDENTITY && devRole
-    const scopes = devActive ? [{ id: 'dev', role_code: devRole, scope_type: ROLES[devRole].scope, scope_id: null }] : access.scopes
+    const scopes = devActive ? [{ id: 'dev', role_code: devRole, scope_type: ROLES[devRole].scope, scope_id: devRole === 'ZONE_COMMANDER' && devZone ? devZone.toLowerCase() : null }] : access.scopes
     const profile = devActive ? { full_name: 'Dev user', email: 'dev@local', is_active: true } : access.profile
     const roles = [...new Set(scopes.map((s) => s.role_code))]
     const signedIn = Boolean(devActive || session)
@@ -91,9 +92,9 @@ export function AuthProvider({ children }) {
       canView: (key) => modulesForRoles(roles).some((m) => m.key === key),
       signIn,
       signOut,
-      devSignIn: (role) => { setDemoRole(role); setDevRole(role) },
+      devSignIn: (role, zone) => { setDemoRole(role, zone); setDevRole(role); setDevZone(zone ?? null) },
     }
-  }, [session, access, devRole, loading, error, signIn, signOut])
+  }, [session, access, devRole, devZone, loading, error, signIn, signOut])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

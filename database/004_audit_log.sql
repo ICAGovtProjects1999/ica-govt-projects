@@ -1,7 +1,7 @@
 -- 004_audit_log.sql
 -- Why: the design requires a full audit trail (who, when, old value, new value)
 -- for every change, with nothing hard-deleted without a trace. A generic trigger
--- writes one audit_log row per insert, update and delete. Only HO Admin and the
+-- writes one audit_log row per insert, update and delete. Only Head - Govt Projects and the
 -- Audit team can read the log; nobody can edit or remove entries.
 -- Design doc: section 1 (design principles) and section 5 (audit_log).
 

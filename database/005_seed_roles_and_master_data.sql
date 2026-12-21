@@ -3,14 +3,13 @@
 -- with, and all Indian states and union territories with the two-letter codes
 -- used in ICA codes (for example ICA-PMV-AP-ELURU). The seven PM Vishwakarma
 -- pilot states are flagged. Zones are NOT seeded: ICA must decide which states
--- belong to which zone, then HO Admin creates zones and assigns states in the app.
+-- belong to which zone, then Head - Govt Projects creates zones and assigns states in the app.
 -- Trades and districts are loaded later from ICA's master lists.
 
 insert into public.roles (code, name, scope_type, description) values
-  ('HO_ADMIN',          'Head Office / Admin',     'global', 'Creates TPs, TCs and users; approves projects and stage gates; configures templates and flag rules'),
+  ('HO_ADMIN',          'Head - Govt Projects',     'global', 'Creates TPs, TCs and users; approves projects and stage gates; configures templates and flag rules'),
   ('BD',                'BD team',                 'global', 'Identifies tenders, enters tender records, helps the AVP prepare bids'),
   ('ZONE_COMMANDER',    'Zone Commander (AVP)',    'zone',   'Go / no-bid decision, bid submission, project creation, TP mapping, zone oversight'),
-  ('STATE_COORDINATOR', 'State coordinator',       'state',  'Monitors TCs in the state; batches, trainer mapping, placement and handholding follow-up'),
   ('TC_CM',             'TC Centre Manager',       'tc',     'Runs the centre; sees every item of the TC'),
   ('TC_ADMIN_MIS',      'TC Admin / MIS',          'tc',     'Trainee, batch, attendance and document records of the TC'),
   ('TC_PLACEMENT',      'TC Placement',            'tc',     'Placement and handholding records of the TC'),

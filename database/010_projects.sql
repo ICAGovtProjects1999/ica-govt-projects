@@ -5,11 +5,13 @@
 -- caste-category-wise and BPL/APL-wise; each split must add up to the master target. Each job role
 -- (trade) has theory, practical and OJT hours (OJT may be unpaid) and a per-hour rate, which gives
 -- the cost per candidate. Batch billing is candidates x cost per candidate, paid in tranches that
--- are percentages of the batch billing. HO Admin approves or returns the project (never the
+-- are percentages of the batch billing. Head - Govt Projects approves or returns the project (never the
 -- creator). A project cannot be submitted until it is complete. After approval, and even after
 -- closure, it can still be edited (every change is in the audit log).
 -- Design doc: section 3 (stages 4 to 6, billing milestones) and section 5 (project record).
 
+-- the ICA entity (training partner) that runs the project and issues its invoices
+alter table public.projects add column if not exists tp_id uuid references public.training_partners(id);
 alter table public.projects
   add column if not exists tender_id      uuid unique references public.tenders(id),
   add column if not exists department     text,
@@ -70,7 +72,7 @@ create table public.project_job_roles (
   ojt_hours        numeric(7,2) not null default 0 check (ojt_hours >= 0),
   ojt_paid         boolean not null default false,
   rate_per_hour    numeric(10,2) not null default 0 check (rate_per_hour >= 0),
-  -- Holidays added to the training days of a residential batch (entered by the AVP; may later go to the state coordinator).
+  -- Holidays added to the training days of a residential batch (entered by the AVP).
   holiday_days     integer not null default 0 check (holiday_days >= 0),
   total_hours      numeric(8,2) generated always as (theory_hours + practical_hours + ojt_hours) stored,
   payable_hours    numeric(8,2) generated always as (theory_hours + practical_hours + case when ojt_paid then ojt_hours else 0 end) stored,
@@ -157,6 +159,7 @@ declare
 begin
   select * into p from public.projects where id = p_project;
   if p.work_order_no is null or p.work_order_date is null then v := array_append(v, 'work order number and date'); end if;
+  if p.tp_id is null then v := array_append(v, 'the training partner (ICA entity) that runs and bills the project'); end if;
   if p.start_date is null or p.end_date is null then v := array_append(v, 'start and end dates'); end if;
   if coalesce(p.master_target, 0) <= 0 then
     v := array_append(v, 'master target (total number of candidates)');
@@ -184,7 +187,6 @@ begin
     select coalesce(sum(percent), 0) into v_pct from public.project_tranches where project_id = p_project and component = 'residential';
     if v_pct <> 100 then v := array_append(v, 'residential payment tranches adding up to 100 percent (now ' || v_pct || ')'); end if;
   end if;
-  if not exists (select 1 from public.project_tps where project_id = p_project) then v := array_append(v, 'at least one mapped training partner'); end if;
   return v;
 end;
 $$;
@@ -235,11 +237,11 @@ create trigger project_allocations_cap after insert or update on public.project_
 -- --------------------------------------------------------- status rules
 -- Workflow:
 --  draft -> pending_approval : the AVP who created it, once complete (project_missing is empty)
---  pending_approval -> active : HO Admin only, never the creator
---  pending_approval -> draft  : HO Admin returns it with a note
---  active -> closed           : HO Admin
+--  pending_approval -> active : Head - Govt Projects only, never the creator
+--  pending_approval -> draft  : Head - Govt Projects returns it with a note
+--  active -> closed           : Head - Govt Projects
 -- Details (and the target split, job roles, tranches, partners) can be edited in draft, after approval
--- and after closure, by the AVP, and by HO Admin once the project is active or closed. They are locked
+-- and after closure, by the AVP, and by Head - Govt Projects once the project is active or closed. They are locked
 -- only while the project waits for approval, so the approver reviews a stable record. Every edit is
 -- in the audit log.
 create or replace function app.projects_approval_guard()
@@ -259,7 +261,7 @@ begin
       raise exception 'The project is waiting for approval. It can be edited again once it is returned or approved';
     end if;
     if v_admin and not v_avp and old.status = 'draft' then
-      raise exception 'HO Admin does not edit a draft project';
+      raise exception 'Head - Govt Projects does not edit a draft project';
     end if;
   end if;
 
@@ -273,15 +275,15 @@ begin
       new.submitted_at := now();
       new.approval_note := null;
     elsif old.status = 'pending_approval' and new.status = 'active' then
-      if not v_admin then raise exception 'Only HO Admin can approve a project'; end if;
+      if not v_admin then raise exception 'Only Head - Govt Projects can approve a project'; end if;
       if new.created_by = auth.uid() then raise exception 'A project cannot be approved by the person who created it'; end if;
       new.approved_by := auth.uid();
       new.approved_at := now();
     elsif old.status = 'pending_approval' and new.status = 'draft' then
-      if not v_admin then raise exception 'Only HO Admin can return a project'; end if;
+      if not v_admin then raise exception 'Only Head - Govt Projects can return a project'; end if;
       if coalesce(new.approval_note, '') = '' then raise exception 'Give a reason when returning a project'; end if;
     elsif old.status = 'active' and new.status = 'closed' then
-      if not v_admin then raise exception 'Only HO Admin can close a project'; end if;
+      if not v_admin then raise exception 'Only Head - Govt Projects can close a project'; end if;
     else
       raise exception 'Invalid status change: % to %', old.status, new.status;
     end if;

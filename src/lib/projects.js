@@ -3,7 +3,8 @@
 
 export const PROJECT_STATUS = {
   draft: { label: 'Draft', note: 'Being prepared by the AVP' },
-  pending_approval: { label: 'Waiting for approval', note: 'With Head Office for approval' },
+  revising: { label: 'On hold - changes being prepared', note: 'On hold while the AVP prepares changes. Training and batches continue' },
+  pending_approval: { label: 'Waiting for approval', note: 'With Head - Govt Projects for approval' },
   active: { label: 'Active', note: 'Approved and running' },
   closed: { label: 'Closed', note: 'Project completed' },
 }
@@ -27,10 +28,9 @@ export const SPLITS = [
 ]
 
 // Events that make a payment tranche due. The tranche falls due "days after" the event, worked out per batch
-// when the training centre records the event date (batch start date, certification date and so on).
+// when the training centre records the event date (batch start date, batch end date, certification date, placement submission date, handholding submission date).
 export const MILESTONES = [
-  'Batch start date', 'Batch end date', 'Training completed', 'Assessment date', 'Certification date',
-  'Placement date', 'Handholding report submission date',
+  'Batch start date', 'Batch end date', 'Certification date', 'Placement submission date', 'Handholding submission date',
 ]
 
 export const STAY_TYPES = {
@@ -54,18 +54,22 @@ export function projectPermissions(roles, project) {
   const avp = roles.includes('ZONE_COMMANDER')
   const admin = roles.includes('HO_ADMIN')
   const status = project?.status
-  const afterApproval = ['active', 'closed'].includes(status)
+  const preparing = ['draft', 'revising'].includes(status)
   return {
     create: avp,
-    // Details stay editable after approval and after closure; only locked while waiting for approval.
-    edit: Boolean(project) && ((avp && status !== 'pending_approval') || (admin && afterApproval)),
-    submit: avp && status === 'draft',
+    // An approved or closed project is changed only through a revision: the AVP starts it (project on hold),
+    // submits the changes, and Head - Govt Projects must approve them. Nobody edits while the changes wait for approval.
+    startRevision: avp && ['active', 'closed'].includes(status),
+    edit: Boolean(project) && avp && preparing,
+    submit: avp && preparing,
     approve: admin && status === 'pending_approval',
     close: admin && status === 'active',
     upload: (avp || roles.includes('ACCOUNTS')) && Boolean(project),
-    mapPartners: Boolean(project) && ((avp && status !== 'pending_approval') || (admin && afterApproval)),
   }
 }
+
+// A project is on hold while changes are being prepared or wait for approval; training carries on regardless.
+export const isOnHold = (project) => project?.status === 'revising' || (project?.status === 'pending_approval' && Boolean(project?.resume_status))
 
 // Training hours a candidate is paid for: OJT counts only when the scheme pays for it.
 export const payableHours = (r) => Number(r.theory_hours || 0) + Number(r.practical_hours || 0) + (r.ojt_paid ? Number(r.ojt_hours || 0) : 0)
@@ -78,7 +82,7 @@ const sum = (rows, key = 'target') => rows.reduce((a, r) => a + Number(r[key] ||
 export const round2 = (n) => Math.round(n * 100) / 100
 
 // What is still missing before the AVP can submit (same list as app.project_missing in the database).
-export function missingItems(project, { states = [], jobRoles = [], allocations = [], tranches = [], partners = [], rates = [] }) {
+export function missingItems(project, { states = [], jobRoles = [], allocations = [], tranches = [], rates = [] }) {
   const out = []
   if (!project.work_order_no || !project.work_order_date) out.push('work order number and date')
   if (!project.start_date || !project.end_date) out.push('start and end dates')
@@ -103,6 +107,6 @@ export function missingItems(project, { states = [], jobRoles = [], allocations 
     const rp = round2(sum(tranches.filter((t) => t.component === 'residential'), 'percent'))
     if (rp !== 100) out.push(`residential payment tranches adding up to 100 percent (now ${rp})`)
   }
-  if (partners.length === 0) out.push('at least one mapped training partner')
+  if (!project.tp_id) out.push('the training partner (ICA entity) that runs and bills the project')
   return out
 }

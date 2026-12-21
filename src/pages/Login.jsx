@@ -53,9 +53,11 @@ export default function Login() {
           <h2>Dev identity (local preview only)</h2>
           <p className="muted">Pick a role to preview its menu. Data pages still need Supabase.</p>
           <div className="role-grid">
-            {Object.entries(ROLES).map(([code, r]) => (
-              <button type="button" key={code} onClick={() => devSignIn(code)}>{r.name}</button>
-            ))}
+            {Object.entries(ROLES).flatMap(([code, r]) => (code === 'ZONE_COMMANDER'
+              ? [['Z1', 'GS - West, South, Delhi'], ['Z2', 'AS - North'], ['Z3', 'SP - East, North-East']].map(([z, label]) => (
+                <button type="button" key={z} onClick={() => devSignIn(code, z)}>AVP {label}</button>
+              ))
+              : [<button type="button" key={code} onClick={() => devSignIn(code)}>{r.name}</button>]))}
           </div>
         </section>
       )}

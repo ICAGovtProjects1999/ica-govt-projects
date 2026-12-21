@@ -1,7 +1,7 @@
 -- 002_master_data.sql
 -- Why: reference lists (zones, states, districts, trades, schemes) that every
 -- project, centre and batch points to. Everyone signed in can read them;
--- only HO Admin can change them. Zones are defined by ICA (a zone groups
+-- only Head - Govt Projects can change them. Zones are defined by ICA (a zone groups
 -- several states under one Zone Commander), so they start empty.
 -- Design doc: section 5 (Data model, master lists).
 

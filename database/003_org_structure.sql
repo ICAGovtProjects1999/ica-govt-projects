@@ -3,7 +3,7 @@
 -- scheme -> project -> TP (mapped to project) -> TC. Includes the scope
 -- helper functions that decide who sees which state, TP, TC and project,
 -- and the project approval rule agreed for stage 4 (an AVP / Zone Commander
--- creates the project, HO Admin approves it, and nobody approves their own).
+-- creates the project, Head - Govt Projects approves it, and nobody approves their own).
 -- Design doc: sections 2, 3 (stages 4 to 6) and 5.
 
 -- ------------------------------------------------------------ scope helpers
@@ -50,12 +50,34 @@ create table public.training_partners (
   id           uuid primary key default gen_random_uuid(),
   name         text not null,
   legal_name   text,
+  short_code   text,                     -- used in invoice numbers, e.g. ICAES
+  address      text,
+  city         text,
+  state_name   text,
+  pincode      text,
+  email        text,
+  phone        text,
+  authorised_signatory text,
   pan          text,
   gst          text,
+  tan          text,
+  cin          text,
+  -- bank details printed on the invoices
+  bank_account_holder text,
+  bank_name    text,
+  bank_branch  text,
+  bank_address text,
+  bank_account_no text,
+  bank_account_type text check (bank_account_type is null or bank_account_type in ('current','savings','cash_credit')),
+  bank_ifsc    text,
+  bank_micr    text,
+  bank_swift   text,
+  bank_upi     text,
   is_active    boolean not null default true,
   created_at   timestamptz not null default now(),
   updated_at   timestamptz not null default now(),
   constraint tp_pan_format check (pan is null or pan ~ '^[A-Z]{5}[0-9]{4}[A-Z]$'),
+  constraint tp_ifsc_format check (bank_ifsc is null or bank_ifsc ~ '^[A-Z]{4}0[A-Z0-9]{6}$'),
   constraint tp_gst_format check (gst is null or gst ~ '^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$')
 );
 
@@ -140,7 +162,7 @@ create table public.project_states (
   unique (project_id, state_id)
 );
 
--- A TP is created by HO Admin and mapped to a project by the AVP / Zone Commander.
+-- A TP is created by Head - Govt Projects and mapped to a project by the AVP / Zone Commander.
 create table public.project_tps (
   id          uuid primary key default gen_random_uuid(),
   project_id  uuid not null references public.projects(id) on delete cascade,
@@ -171,7 +193,7 @@ as $$
          );
 $$;
 
--- Maker-checker: only HO Admin can approve, and never a project they created.
+-- Maker-checker: only Head - Govt Projects can approve, and never a project they created.
 create or replace function app.projects_approval_guard()
 returns trigger
 language plpgsql
@@ -181,7 +203,7 @@ as $$
 begin
   if new.status = 'active' and old.status is distinct from 'active' then
     if not app.is_admin() then
-      raise exception 'Only HO Admin can approve a project';
+      raise exception 'Only Head - Govt Projects can approve a project';
     end if;
     if new.created_by = auth.uid() then
       raise exception 'A project cannot be approved by the person who created it';
@@ -203,26 +225,24 @@ alter table public.projects          enable row level security;
 alter table public.project_states    enable row level security;
 alter table public.project_tps       enable row level security;
 
--- training partners: created and edited by HO Admin only
+-- training partners (the ICA entities): created and edited by Head - Govt Projects only; AVPs, Accounts, Management and Audit read them
 create policy tp_read on public.training_partners
-  for select to authenticated using (app.can_access_tp(id));
+  for select to authenticated using (app.can_access_tp(id) or app.has_any_role(array['ZONE_COMMANDER','ACCOUNTS','MANAGEMENT','AUDIT']));
 create policy tp_admin_write on public.training_partners
   for all to authenticated using (app.is_admin()) with check (app.is_admin());
 
--- training centres: HO Admin, or the State coordinator of that state
+-- training centres: created and edited by the AVP of the zone the state belongs to; Head - Govt Projects can see them all
 create policy tc_read on public.training_centres
   for select to authenticated using (app.can_access_tc(id));
-create policy tc_admin_write on public.training_centres
-  for all to authenticated using (app.is_admin()) with check (app.is_admin());
-create policy tc_state_coordinator_insert on public.training_centres
+create policy tc_avp_insert on public.training_centres
   for insert to authenticated
-  with check (app.has_role('STATE_COORDINATOR') and app.has_scope('state', state_id));
-create policy tc_state_coordinator_update on public.training_centres
+  with check (app.has_role('ZONE_COMMANDER') and app.in_state_scope(state_id));
+create policy tc_avp_update on public.training_centres
   for update to authenticated
-  using (app.has_role('STATE_COORDINATOR') and app.has_scope('state', state_id))
-  with check (app.has_role('STATE_COORDINATOR') and app.has_scope('state', state_id));
+  using (app.has_role('ZONE_COMMANDER') and app.in_state_scope(state_id))
+  with check (app.has_role('ZONE_COMMANDER') and app.in_state_scope(state_id));
 
--- projects: AVP / Zone Commander creates (draft or pending approval), HO Admin approves
+-- projects: AVP / Zone Commander creates (draft or pending approval), Head - Govt Projects approves
 create policy projects_read on public.projects
   for select to authenticated using (app.can_access_project(id));
 create policy projects_admin_write on public.projects

@@ -79,7 +79,7 @@ export function tenderPermissions(roles) {
   const bd = has('BD')
   const avp = has('ZONE_COMMANDER')
   return {
-    // HO Admin, Management and Audit-type roles can only view. BD enters and edits tenders.
+    // Head - Govt Projects, Management and Audit-type roles can only view. BD enters and edits tenders.
     create: bd,
     edit: bd,
     decide: avp,

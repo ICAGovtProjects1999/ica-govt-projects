@@ -92,7 +92,7 @@ alter table public.tender_payment_requests enable row level security;
 alter table public.tender_documents enable row level security;
 
 -- ------------------------------------------------------------- visibility
--- BD, HO Admin, Accounts, Payment and Management see every tender (Payment read-only). An AVP sees tenders assigned to
+-- BD, Head - Govt Projects, Accounts, Payment and Management see every tender (Payment read-only). An AVP sees tenders assigned to
 -- them, tenders in the states of their zone, and pan-India tenders. Audit does not see tenders.
 create or replace function app.can_see_tender(p_tender uuid)
 returns boolean
@@ -107,7 +107,7 @@ as $$
          ));
 $$;
 
--- BD and HO Admin pick the AVP from this list (profiles are not readable by BD).
+-- BD and Head - Govt Projects pick the AVP from this list (profiles are not readable by BD).
 create or replace function public.list_avps()
 returns table (id uuid, full_name text)
 language sql stable security definer
@@ -164,12 +164,12 @@ create policy tdoc_insert on public.tender_documents
 
 -- ------------------------------------------------------------------ guards
 -- Tender columns and status moves:
---  * HO Admin can only view tenders. Only the BD team creates and edits tender details; the AVP
+--  * Head - Govt Projects can only view tenders. Only the BD team creates and edits tender details; the AVP
 --    changes only the decision, status and outcome columns.
---  * go / no_go: AVP or HO Admin, and the decision can be changed at any time until the tender is
---    won, lost or cancelled, even after the bid is submitted. submitted: AVP or HO Admin, and no
+--  * go / no_go: AVP or Head - Govt Projects, and the decision can be changed at any time until the tender is
+--    won, lost or cancelled, even after the bid is submitted. submitted: AVP or Head - Govt Projects, and no
 --    request may still be open at that moment.
---    won / lost: BD, AVP or HO Admin. cancelled: BD, AVP or HO Admin.
+--    won / lost: BD, AVP or Head - Govt Projects. cancelled: BD, AVP or Head - Govt Projects.
 --  * A won, lost or cancelled tender is read-only.
 create or replace function app.tenders_guard()
 returns trigger
@@ -227,7 +227,7 @@ create trigger tenders_guard_trg before update on public.tenders
 
 -- Request steps: Accounts moves requested -> entered (with its entry reference) or not_required;
 -- the Payment team moves entered -> paid (with date, UTR / DD / BG number and proof). Nobody but
--- HO Admin can change what the AVP asked for or skip a step.
+-- Head - Govt Projects can change what the AVP asked for or skip a step.
 create or replace function app.tpr_guard()
 returns trigger
 language plpgsql

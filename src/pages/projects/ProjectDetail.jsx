@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../../auth/context'
 import { formatDate, formatMoney } from '../../lib/format'
-import { PROJECT_DOC_TYPES, PROJECT_STATUS, SPLITS, costPerCandidate, missingItems, payableHours, projectPermissions, roleValue, STAY_TYPES, hasResidential, totalHours, trainingDays } from '../../lib/projects'
+import { isOnHold, PROJECT_DOC_TYPES, PROJECT_STATUS, SPLITS, costPerCandidate, missingItems, payableHours, projectPermissions, roleValue, STAY_TYPES, hasResidential, totalHours, trainingDays } from '../../lib/projects'
 import BillingPreview from './BillingPreview'
 import { db } from '../../lib/supabase'
 
@@ -76,47 +76,6 @@ function Documents({ project, docs, canUpload, onChange }) {
   )
 }
 
-function Partners({ project, mapped, allPartners, canMap, onChange }) {
-  const [pick, setPick] = useState('')
-  const [error, setError] = useState(null)
-  const free = allPartners.filter((p) => !mapped.some((m) => m.tp_id === p.id))
-
-  async function add() {
-    if (!pick) return
-    const { error: err } = await db.from('project_tps').insert({ project_id: project.id, tp_id: pick })
-    if (err) setError(err.message)
-    else { setPick(''); setError(null); onChange() }
-  }
-  async function remove(tpId) {
-    const { error: err } = await db.from('project_tps').delete().eq('project_id', project.id).eq('tp_id', tpId)
-    if (err) setError(err.message)
-    else { setError(null); onChange() }
-  }
-
-  return (
-    <div className="card">
-      <h2>Training partners</h2>
-      {error && <p className="error">{error}</p>}
-      {mapped.length === 0 ? <p className="muted">No training partner mapped yet.</p> : (
-        <ul className="plain">
-          {mapped.map((m) => (
-            <li key={m.tp_id}>{m.training_partners?.name ?? m.tp_id} {canMap && <button type="button" className="link" onClick={() => remove(m.tp_id)}>Remove</button>}</li>
-          ))}
-        </ul>
-      )}
-      {canMap && free.length > 0 && (
-        <div className="toolbar">
-          <select value={pick} onChange={(e) => setPick(e.target.value)}>
-            <option value="">Add a training partner</option>
-            {free.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
-          <button type="button" className="secondary" onClick={add}>Add</button>
-        </div>
-      )}
-    </div>
-  )
-}
-
 export default function ProjectDetail() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -127,7 +86,6 @@ export default function ProjectDetail() {
   const [allocations, setAllocations] = useState([])
   const [tranches, setTranches] = useState([])
   const [rates, setRates] = useState([])
-  const [mapped, setMapped] = useState([])
   const [allPartners, setAllPartners] = useState([])
   const [docs, setDocs] = useState([])
   const [loading, setLoading] = useState(true)
@@ -135,13 +93,12 @@ export default function ProjectDetail() {
   const [note, setNote] = useState('')
 
   const load = useCallback(async () => {
-    const [p, s, jr, al, tr, t, d, tp, rr] = await Promise.all([
+    const [p, s, jr, al, tr, d, tp, rr] = await Promise.all([
       db.from('projects').select('*, schemes(name), tenders(tender_ref, title)').eq('id', id).maybeSingle(),
       db.from('project_states').select('state_id, target, states(name)').eq('project_id', id),
       db.from('project_job_roles').select('*, trades(name)').eq('project_id', id),
       db.from('project_allocations').select('*, districts(name)').eq('project_id', id),
       db.from('project_tranches').select('*').eq('project_id', id).order('seq'),
-      db.from('project_tps').select('tp_id, training_partners(name)').eq('project_id', id),
       db.from('project_documents').select('*').eq('project_id', id).order('uploaded_at', { ascending: false }),
       db.from('training_partners').select('id, name').eq('is_active', true).order('name'),
       db.from('project_residential_rates').select('*').eq('project_id', id),
@@ -152,10 +109,9 @@ export default function ProjectDetail() {
     setAllocations(al.data ?? [])
     setTranches(tr.data ?? [])
     setRates(rr.data ?? [])
-    setMapped(t.data ?? [])
     setDocs(d.data ?? [])
     setAllPartners(tp.data ?? [])
-    setError([p, s, jr, al, tr, t, d, tp, rr].find((r) => r.error)?.error?.message ?? null)
+    setError([p, s, jr, al, tr, d, tp, rr].find((r) => r.error)?.error?.message ?? null)
     setLoading(false)
   }, [id])
 
@@ -170,7 +126,7 @@ export default function ProjectDetail() {
   if (!project) return <div><p className="muted">Project not found, or you do not have access to it.</p><Link to="/projects">Back to projects</Link></div>
 
   const perms = projectPermissions(roles, project)
-  const missing = missingItems(project, { states, jobRoles, allocations, tranches, partners: mapped, rates })
+  const missing = missingItems(project, { states, jobRoles, allocations, tranches, rates })
   const master = Number(project.master_target || 0)
   const total = (rows) => rows.reduce((a, r) => a + Number(r.target || 0), 0)
   const totalRow = (value) => <tr key="total"><td><strong>Total</strong></td><td><strong>{value}</strong>{master > 0 && value !== master ? <span className="error-text"> (master target {master})</span> : ''}</td></tr>
@@ -181,11 +137,14 @@ export default function ProjectDetail() {
     const { error: err } = await db.from('projects').update({ status, ...extra }).eq('id', id)
     if (err) setError(err.message)
     else { setNote(''); load() }
+    return !err
   }
 
   const facts = [
     ['Scheme', project.schemes?.name ?? '-'],
     ['Department / client', project.department ?? '-'],
+    ['Training partner (ICA entity)', allPartners.find((x) => x.id === project.tp_id)?.name ?? 'Not chosen yet'],
+    ['Billing details', project.billing_dept_name ? `${project.billing_dept_name} | A/c ${project.billing_account_no ?? '-'} | PAN ${project.billing_pan ?? '-'} | TAN ${project.billing_tan ?? '-'} | GST ${project.billing_gst ?? '-'}` : 'Not added yet (needed before billing can go to Accounts)'],
     ['From tender', project.tenders ? <Link to={`/tenders/${project.tender_id}`}>{project.tenders.tender_ref} - {project.tenders.title}</Link> : 'Direct work order (no tender)'],
     ['Project type', STAY_TYPES[project.stay_type ?? 'non_residential'].label],
     ['Training hours per day', project.hours_per_day ?? 8],
@@ -205,8 +164,11 @@ export default function ProjectDetail() {
       </div>
       <p className="muted">{project.code} - {st.note}</p>
       {error && <p className="error">{error}</p>}
-      {project.status === 'draft' && project.approval_note && (
-        <div className="card flagbox red"><strong>Returned by Head Office:</strong> {project.approval_note}</div>
+      {isOnHold(project) && (
+        <div className="card flagbox"><strong>Project on hold.</strong> {project.status === 'revising' ? 'The AVP is preparing changes.' : 'Changes are waiting for Head - Govt Projects approval.'} Nothing in the project can be changed by anyone else. Batches, attendance and training are not affected.</div>
+      )}
+      {['draft', 'revising'].includes(project.status) && project.approval_note && (
+        <div className="card flagbox red"><strong>Returned by Head - Govt Projects:</strong> {project.approval_note}</div>
       )}
 
       <div className="card">
@@ -215,7 +177,12 @@ export default function ProjectDetail() {
           {project.approved_at && <><dt>Approved on</dt><dd>{formatDate(project.approved_at)}</dd></>}
         </dl>
         {perms.edit && <div className="actions"><button type="button" className="secondary" onClick={() => navigate(`/projects/${id}/edit`)}>Edit project</button></div>}
-        {perms.edit && project.status !== 'draft' && <p className="muted">This project can still be edited. Every change is kept in the audit log.</p>}
+        {perms.startRevision && (
+          <div className="actions">
+            <button type="button" className="secondary" onClick={async () => { if (await move('revising')) navigate(`/projects/${id}/edit`) }}>Edit project</button>
+            <span className="muted">Starting an edit puts the project on hold. Your changes go to Head - Govt Projects for approval; batches, attendance and training carry on meanwhile.</span>
+          </div>
+        )}
         {project.status === 'pending_approval' && <p className="muted">Editing is paused while the project waits for approval.</p>}
       </div>
 
@@ -319,12 +286,11 @@ export default function ProjectDetail() {
         />
       </div>
 
-      <Partners project={project} mapped={mapped} allPartners={allPartners} canMap={perms.mapPartners} onChange={load} />
       <Documents project={project} docs={docs} canUpload={perms.upload && project.status !== 'closed'} onChange={load} />
 
       {perms.submit && (
         <div className="card">
-          <h2>Submit for approval</h2>
+          <h2>{project.status === 'revising' ? 'Submit changes for approval' : 'Submit for approval'}</h2>
           {missing.length > 0 ? (
             <>
               <p>Before you can submit, the project still needs:</p>
@@ -333,8 +299,8 @@ export default function ProjectDetail() {
             </>
           ) : (
             <>
-              <p className="muted">Head Office will be notified. You cannot edit the project while it is waiting for approval.</p>
-              <button type="button" onClick={() => move('pending_approval')}>Submit for approval</button>
+              <p className="muted">Head - Govt Projects will be notified. You cannot edit the project while it is waiting for approval.</p>
+              <button type="button" onClick={() => move('pending_approval')}>{project.status === 'revising' ? 'Submit changes for approval' : 'Submit for approval'}</button>
             </>
           )}
         </div>
@@ -345,13 +311,13 @@ export default function ProjectDetail() {
           <h2>Approval</h2>
           <label>Reason (needed only when returning)<textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></label>
           <div className="actions">
-            <button type="button" onClick={() => move('active')}>Approve project</button>
-            <button type="button" className="danger" disabled={!note} title={note ? '' : 'Give a reason first'} onClick={() => move('draft', { approval_note: note })}>Return to AVP</button>
+            <button type="button" onClick={() => move(project.resume_status ?? 'active')}>{project.resume_status ? 'Approve changes' : 'Approve project'}</button>
+            <button type="button" className="danger" disabled={!note} title={note ? '' : 'Give a reason first'} onClick={() => move(project.resume_status ? 'revising' : 'draft', { approval_note: note })}>Return to AVP</button>
           </div>
           <p className="muted">A project cannot be approved by the person who created it.</p>
         </div>
       )}
-      {project.status === 'pending_approval' && !perms.approve && <p className="muted">Waiting for Head Office approval.</p>}
+      {project.status === 'pending_approval' && !perms.approve && <p className="muted">Waiting for Head - Govt Projects approval.</p>}
 
       {perms.close && (
         <div className="actions"><button type="button" className="secondary" onClick={() => move('closed')}>Close project</button></div>

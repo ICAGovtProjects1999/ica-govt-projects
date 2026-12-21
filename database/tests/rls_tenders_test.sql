@@ -1,4 +1,9 @@
 \set ON_ERROR_STOP off
+grant usage on schema public, app, auth to authenticated;
+grant all on all tables in schema public to authenticated;
+grant usage on all sequences in schema public to authenticated;
+grant execute on all functions in schema app to authenticated;
+grant execute on all functions in schema public to authenticated;
 -- Run after 001-006 on a scratch database (see README). Users: bd, avp (zone 1), avp2 (zone 2), acc, admin, mgmt, audit.
 insert into auth.users(id,email) values
  ('00000000-0000-0000-0000-0000000000b1','bd@x'),('00000000-0000-0000-0000-0000000000b2','avp@x'),
@@ -25,7 +30,7 @@ insert into tenders(tender_ref,title,department,state_id) values
  ('T3','Pan India','NSDC',null);
 \echo '--- duplicate tender ref in same dept (expect error)'
 insert into tenders(tender_ref,title,department) values ('T1','dup','KSDC');
-\echo '--- HO Admin is view-only: cannot create (expect error), cannot edit or decide (expect 0 rows)'
+\echo '--- Head - Govt Projects is view-only: cannot create (expect error), cannot edit or decide (expect 0 rows)'
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000b5');
 insert into tenders(tender_ref,title,department) values ('TA','admin','D');
 update tenders set notes='admin note' where tender_ref='T3';

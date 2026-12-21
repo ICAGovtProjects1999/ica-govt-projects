@@ -1,4 +1,4 @@
-import { costPerCandidate, missingItems, payableHours, totalHours } from './projects'
+import { costPerCandidate, missingItems, payableHours, totalHours, trainingDays } from './projects'
 
 // A tiny in-memory stand-in for the Supabase client, used only in the dev server with the
 // dev identity switched on and no Supabase keys. It lets every screen be tried without a
@@ -6,8 +6,10 @@ import { costPerCandidate, missingItems, payableHours, totalHours } from './proj
 // rules of the real database (see database/006_tenders.sql) but is NOT a security check.
 
 let demoRole = null
-export function setDemoRole(role) {
+let demoZone = null // 'Z1' | 'Z2' | 'Z3' for an AVP; null for everyone else
+export function setDemoRole(role, zone = null) {
   demoRole = role
+  demoZone = role === 'ZONE_COMMANDER' ? zone ?? 'Z1' : null
 }
 
 const today = new Date()
@@ -54,10 +56,10 @@ const tables = {
     { id: 'sc-BOCW', code: 'BOCW', name: 'BOCW', is_active: true },
   ],
   profiles: [
-    { id: 'demo-admin', full_name: 'Demo HO Admin', email: 'admin@demo', is_active: true },
-    { id: 'avp-1', full_name: 'AVP 1 (West, South, Delhi)', email: 'avp1@demo', is_active: true },
-    { id: 'avp-2', full_name: 'AVP 2 (North)', email: 'avp2@demo', is_active: true },
-    { id: 'avp-3', full_name: 'AVP 3 (East, North-East)', email: 'avp3@demo', is_active: true },
+    { id: 'demo-admin', full_name: 'Demo Head - Govt Projects', email: 'admin@demo', is_active: true },
+    { id: 'avp-1', full_name: 'GS (West, South, Delhi)', email: 'gs@demo', is_active: true },
+    { id: 'avp-2', full_name: 'AS (North)', email: 'as@demo', is_active: true },
+    { id: 'avp-3', full_name: 'SP (East, North-East)', email: 'sp@demo', is_active: true },
   ],
   user_scopes: [
     { user_id: 'demo-admin', role_code: 'HO_ADMIN', scope_type: 'global' },
@@ -84,11 +86,14 @@ const tables = {
     { id: 'n-3', user_id: 'PAYMENT', tender_id: 't-2', kind: 'payment_action', message: 'Please pay PBG of Rs 300000 for KSDC/2026/221 - Skill training for artisans, Karnataka. Accounts entry: ACC/2026/0419.', created_at: new Date().toISOString(), read_at: null },
   ],
   training_partners: [
-    { id: 'tp-1', name: 'Shree Skill Academy', is_active: true },
-    { id: 'tp-2', name: 'Bharat Vocational Trust', is_active: true },
-    { id: 'tp-3', name: 'Udyam Training Services', is_active: true },
+    { id: 'tp-1', name: 'ICA Edu Skills Pvt. Ltd.', short_code: 'ICAES', legal_name: 'ICA Edu Skills Private Limited', authorised_signatory: 'Authorised Signatory', address: 'ICA House, Navrangpura', city: 'Ahmedabad', state_name: 'Gujarat', pincode: '380009', email: 'accounts@icaedu.example', phone: '079-40000000', pan: 'AABCI1234F', gst: '24AABCI1234F1Z5', tan: 'AHMI01234A', cin: 'U80904GJ1990PTC013456', bank_account_holder: 'ICA Edu Skills Pvt. Ltd.', bank_name: 'State Bank of India', bank_branch: 'Navrangpura', bank_address: 'Navrangpura, Ahmedabad', bank_account_no: '30012345678', bank_account_type: 'current', bank_ifsc: 'SBIN0001234', bank_micr: '380002011', bank_swift: null, bank_upi: null, is_active: true },
+    { id: 'tp-2', name: 'ICA Foundation', short_code: 'ICAF', legal_name: 'ICA Foundation', authorised_signatory: 'Authorised Signatory', address: 'ICA House, Navrangpura', city: 'Ahmedabad', state_name: 'Gujarat', pincode: '380009', email: 'foundation@icaedu.example', phone: '079-40000001', pan: 'AAATI5678K', gst: '24AAATI5678K1Z2', tan: null, cin: null, bank_account_holder: 'ICA Foundation', bank_name: 'HDFC Bank', bank_branch: 'Ashram Road', bank_address: 'Ashram Road, Ahmedabad', bank_account_no: '50200012345678', bank_account_type: 'current', bank_ifsc: 'HDFC0000123', bank_micr: null, bank_swift: null, bank_upi: null, is_active: true },
+    { id: 'tp-3', name: 'Rojgar Vikas', short_code: 'RVS', legal_name: 'Rojgar Vikas Society', authorised_signatory: 'Authorised Signatory', address: 'ICA House, Navrangpura', city: 'Ahmedabad', state_name: 'Gujarat', pincode: '380009', email: 'rojgar@icaedu.example', phone: '079-40000002', pan: 'AAAAR9012M', gst: null, tan: null, cin: null, bank_account_holder: 'Rojgar Vikas Society', bank_name: 'Bank of Baroda', bank_branch: 'Ellisbridge', bank_address: 'Ellisbridge, Ahmedabad', bank_account_no: '22110033445566', bank_account_type: 'savings', bank_ifsc: 'BARB0ELLISB', bank_micr: null, bank_swift: null, bank_upi: null, is_active: true },
   ],
+  training_centres: [],
   projects: [],
+  batches: [],
+  batch_invoices: [],
   project_states: [],
   project_allocations: [],
   project_job_roles: [],
@@ -110,7 +115,9 @@ const tables = {
     { id: 'di-5', state_id: stateId('WB'), code: 'MURSHIDABAD', name: 'Murshidabad' },
     { id: 'di-6', state_id: stateId('KA'), code: 'TUMAKURU', name: 'Tumakuru' },
   ],
-  project_tps: [],
+  tc_projects: [],
+  tc_job_roles: [],
+  tc_documents: [],
   project_documents: [],
   tender_documents: [
     { id: 'd-1', tender_id: 't-2', doc_type: 'tender_notice', doc_name: null, file_name: 'KSDC tender notice.pdf', storage_path: 'demo/notice.pdf', uploaded_by: 'demo-bd', uploaded_at: new Date().toISOString() },
@@ -121,12 +128,17 @@ const RELATIONS = {
   tenders: { states: { fk: 'state_id', table: 'states' }, schemes: { fk: 'scheme_id', table: 'schemes' } },
   states: { zones: { fk: 'zone_id', table: 'zones' } },
   tender_payment_requests: { tenders: { fk: 'tender_id', table: 'tenders' } },
+  training_centres: { training_partners: { fk: 'tp_id', table: 'training_partners' }, states: { fk: 'state_id', table: 'states' } },
+  batches: { projects: { fk: 'project_id', table: 'projects' }, training_centres: { fk: 'tc_id', table: 'training_centres' }, project_job_roles: { fk: 'job_role_id', table: 'project_job_roles' } },
+  batch_invoices: { batches: { fk: 'batch_id', table: 'batches' }, projects: { fk: 'project_id', table: 'projects' } },
   project_job_roles: { trades: { fk: 'trade_id', table: 'trades' } },
   project_allocations: { districts: { fk: 'district_id', table: 'districts' } },
   districts: { states: { fk: 'state_id', table: 'states' } },
-  projects: { schemes: { fk: 'scheme_id', table: 'schemes' }, tenders: { fk: 'tender_id', table: 'tenders' } },
+  projects: { training_partners: { fk: 'tp_id', table: 'training_partners' }, schemes: { fk: 'scheme_id', table: 'schemes' }, tenders: { fk: 'tender_id', table: 'tenders' } },
   project_states: { states: { fk: 'state_id', table: 'states' } },
-  project_tps: { training_partners: { fk: 'tp_id', table: 'training_partners' } },
+  tc_projects: { projects: { fk: 'project_id', table: 'projects' } },
+  tc_job_roles: { project_job_roles: { fk: 'job_role_id', table: 'project_job_roles' } },
+  tc_documents: { training_centres: { fk: 'tc_id', table: 'training_centres' } },
 }
 
 const files = new Map()
@@ -163,9 +175,28 @@ const has = (r) => demoRole === r
 const isAdmin = () => has('HO_ADMIN')
 const isAvp = () => has('ZONE_COMMANDER')
 
+const zoneOfState = (stId) => tables.states.find((x) => x.id === stId)?.zone_id
+const inMyZone = (stId) => !demoZone || zoneOfState(stId) === demoZone.toLowerCase()
+const tcById = (id) => tables.training_centres.find((x) => x.id === id)
+// The centre one TC-level user works at in the demo
+const DEMO_TC = 'tc-1'
+const TC_LEVEL = ['TC_CM', 'TC_ADMIN_MIS', 'TC_PLACEMENT', 'TC_TRAINER']
+function tcVisible(tcId) {
+  if (isAvp()) return inMyZone(tcById(tcId)?.state_id)
+  if (TC_LEVEL.some(has)) return tcId === DEMO_TC
+  return true
+}
+
 function visibleRows(table) {
   const rows = tables[table]
-  if (table === 'notifications') return rows.filter((n) => n.user_id === demoRole)
+  if (table === 'notifications') return rows.filter((n) => n.user_id === demoRole && (!n.zone || !demoZone || n.zone === demoZone))
+  if (table === 'training_centres') return rows.filter((r) => tcVisible(r.id))
+  if (table === 'tc_projects' || table === 'tc_job_roles' || table === 'tc_documents') return rows.filter((r) => tcVisible(r.tc_id))
+  if (table === 'batches') return rows.filter((r) => tcVisible(r.tc_id))
+  if (table === 'batch_invoices') {
+    if (!['ZONE_COMMANDER', 'ACCOUNTS', 'MANAGEMENT', 'HO_ADMIN'].some(has)) return []
+    return rows.filter((r) => tcVisible(tables.batches.find((b) => b.id === r.batch_id)?.tc_id))
+  }
   if (table === 'tenders' && has('AUDIT')) return []
   if ((table === 'tender_payment_requests' || table === 'tender_documents') && has('AUDIT')) return []
   return rows
@@ -206,7 +237,7 @@ function guardTenderUpdate(row, patch) {
 }
 
 // ---- Project rules (demo copy of database/010_projects.sql) ----
-const PROJECT_CHILDREN = ['project_residential_rates', 'project_states', 'project_allocations', 'project_job_roles', 'project_tranches', 'project_tps']
+const PROJECT_CHILDREN = ['project_residential_rates', 'project_states', 'project_allocations', 'project_job_roles', 'project_tranches']
 const projectById = (id) => tables.projects.find((p) => p.id === id)
 const projectLabel = (p) => `${p.code} - ${p.name}`
 
@@ -214,7 +245,7 @@ export function projectMissing(projectId) {
   const rows = (t) => tables[t].filter((r) => r.project_id === projectId)
   return missingItems(projectById(projectId), {
     states: rows('project_states'), jobRoles: rows('project_job_roles'), allocations: rows('project_allocations'),
-    tranches: rows('project_tranches'), partners: rows('project_tps'), rates: rows('project_residential_rates'),
+    tranches: rows('project_tranches'), rates: rows('project_residential_rates'),
   })
 }
 
@@ -243,27 +274,33 @@ function insertProject(row) {
 function guardProjectUpdate(row, patch) {
   const detail = Object.keys(patch).filter((k) => !['status', 'approval_note', 'updated_at'].includes(k) && patch[k] !== row[k])
   if (detail.length) {
-    if (row.status === 'pending_approval') return 'The project is waiting for approval. It can be edited again once it is returned or approved'
-    if (isAdmin() && row.status === 'draft') return 'HO Admin does not edit a draft project'
+    if (row.status === 'pending_approval') return 'The project is on hold, waiting for approval. It can be edited again once it is returned or approved'
+    if (['active', 'closed'].includes(row.status)) return 'Choose Edit project first. Changes to an approved project go to Head - Govt Projects for approval and the project is on hold until then'
+    if (isAdmin() && !isAvp() && ['draft', 'revising'].includes(row.status)) return 'Head - Govt Projects does not edit a project that is being prepared'
   }
   if (!patch.status || patch.status === row.status) return isAvp() || isAdmin() ? null : 'Not allowed'
   const to = patch.status
-  if (row.status === 'draft' && to === 'pending_approval') {
+  if (['active', 'closed'].includes(row.status) && to === 'revising') {
+    if (!isAvp()) return 'Only an AVP can start changes to an approved project'
+    patch.resume_status = row.status
+    patch.approval_note = null
+  } else if ((row.status === 'draft' || row.status === 'revising') && to === 'pending_approval') {
     if (!isAvp()) return 'Only the AVP who created the project can submit it'
     const missing = projectMissing(row.id)
     if (missing.length) return `Project is not complete. Missing: ${missing.join('; ')}`
     patch.submitted_at = new Date().toISOString()
     patch.approval_note = null
-  } else if (row.status === 'pending_approval' && to === 'active') {
-    if (!isAdmin()) return 'Only HO Admin can approve a project'
-    if (row.created_by === demoRole) return 'A project cannot be approved by the person who created it'
+  } else if (row.status === 'pending_approval' && to === (row.resume_status ?? 'active')) {
+    if (!isAdmin()) return 'Only Head - Govt Projects can approve a project'
+    if (!row.resume_status && row.created_by === demoRole) return 'A project cannot be approved by the person who created it'
     patch.approved_by = demoRole
     patch.approved_at = new Date().toISOString()
-  } else if (row.status === 'pending_approval' && to === 'draft') {
-    if (!isAdmin()) return 'Only HO Admin can return a project'
+    patch.resume_status = null
+  } else if (row.status === 'pending_approval' && to === (row.resume_status ? 'revising' : 'draft')) {
+    if (!isAdmin()) return 'Only Head - Govt Projects can return a project'
     if (!patch.approval_note) return 'Give a reason when returning a project'
   } else if (row.status === 'active' && to === 'closed') {
-    if (!isAdmin()) return 'Only HO Admin can close a project'
+    if (!isAdmin()) return 'Only Head - Govt Projects can close a project'
   } else return `Invalid status change: ${row.status} to ${to}`
   return null
 }
@@ -271,21 +308,220 @@ function guardProjectUpdate(row, patch) {
 function afterProjectStatus(row, before) {
   if (row.status === before) return
   const lab = projectLabel(row)
-  if (row.status === 'pending_approval') notifyProject(['HO_ADMIN'], row.id, 'approval_needed', `Project ${lab} is waiting for your approval.`)
-  if (row.status === 'active') {
+  if (row.status === 'pending_approval') notifyProject(['HO_ADMIN'], row.id, 'approval_needed', row.resume_status ? `Changes to project ${lab} need your approval. The project is on hold until then; training continues.` : `Project ${lab} is waiting for your approval.`)
+  if (['active', 'closed'].includes(row.status) && before === 'pending_approval') {
     notifyProject(['ZONE_COMMANDER'], row.id, 'info', `Project approved: ${lab}.`)
     notifyProject(['ACCOUNTS', 'BD'], row.id, 'info', `Project approved: ${lab}. Billing milestones are now set.`)
   }
-  if (row.status === 'draft') notifyProject(['ZONE_COMMANDER'], row.id, 'action', `Project returned: ${lab}. Reason: ${row.approval_note ?? '-'}`)
-  if (row.status === 'closed') notifyProject(['ACCOUNTS'], row.id, 'info', `Project closed: ${lab}.`)
+  if (['draft', 'revising'].includes(row.status) && before === 'pending_approval') notifyProject(['ZONE_COMMANDER'], row.id, 'action', `Project returned: ${lab}. Reason: ${row.approval_note ?? '-'}`)
+  if (row.status === 'closed' && before === 'active') notifyProject(['ACCOUNTS'], row.id, 'info', `Project closed: ${lab}.`)
 }
 
 // Parts of a project (states, split, job roles, tranches, partners) can be changed by the AVP in draft,
-// active and closed, and by HO Admin when active or closed; never while waiting for approval.
+// active and closed, and by Head - Govt Projects when active or closed; never while waiting for approval.
 function childAllowed(table, projectId) {
   const p = projectById(projectId)
-  if (!p || p.status === 'pending_approval') return false
-  return isAvp() || (isAdmin() && ['active', 'closed'].includes(p.status))
+  if (!p) return false
+  return isAvp() && ['draft', 'revising'].includes(p.status)
+}
+
+// ---- Batches and billing (demo copy of database/012_batches.sql and 013_billing.sql) ----
+const addDays = (dateStr, n) => {
+  const d = new Date(`${dateStr}T00:00:00`)
+  d.setDate(d.getDate() + n)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+const MILESTONE_FIELD = {
+  'Batch start date': 'start_date', 'Batch end date': 'end_date', 'Certification date': 'certification_date',
+  'Placement submission date': 'placement_submission_date', 'Handholding submission date': 'handholding_submission_date',
+}
+const BILLING_OWNERS = ['ZONE_COMMANDER']
+const rupees = (n) => (n === null || n === undefined ? '-' : String(n))
+const invLabel = (i) => {
+  const b = tables.batches.find((x) => x.id === i.batch_id)
+  return `${b.code} / ${i.tranche_name} (Rs ${rupees(i.amount)}) of ${projectById(i.project_id).code}`
+}
+function notifyInvoice(roles, inv, kind, message) {
+  const b = tables.batches.find((x) => x.id === inv.batch_id)
+  const zone = zoneOfState(tcById(b.tc_id)?.state_id)?.toUpperCase() ?? null
+  for (const role of roles) {
+    // bills are flagged only to the AVP of the centre's zone
+    tables.notifications.unshift({ id: newId('n'), user_id: role, zone: role === 'ZONE_COMMANDER' ? zone : null, tender_id: null, project_id: inv.project_id, invoice_id: inv.id, kind, message, created_at: new Date().toISOString(), read_at: null })
+  }
+}
+
+// One bill per (milestone, days after it): the training and residential tranches that share them are billed together.
+function refreshBatchInvoices(b) {
+  const p = projectById(b.project_id)
+  const jr = tables.project_job_roles.find((x) => x.id === b.job_role_id)
+  const tc = tcById(b.tc_id)
+  const train = b.candidates * costPerCandidate(jr)
+  const days = trainingDays(jr, p.hours_per_day)
+  const rate = tables.project_residential_rates.find((r) => r.project_id === p.id && r.location.trim().toLowerCase() === (tc.location ?? '').trim().toLowerCase())
+  const res = rate ? b.residential_candidates * days * Number(rate.rate_per_day) : null
+  const groups = new Map()
+  for (const t of [...tables.project_tranches.filter((x) => x.project_id === p.id)].sort((a, c) => a.seq - c.seq)) {
+    const key = `${t.milestone ?? ''}|${Number(t.offset_days || 0)}`
+    if (!groups.has(key)) groups.set(key, { key, milestone: t.milestone ?? null, offset: Number(t.offset_days || 0), tpct: 0, rpct: 0, tnames: [], rnames: [] })
+    const g = groups.get(key)
+    if ((t.component ?? 'training') === 'training') { g.tpct += Number(t.percent); g.tnames.push(t.name) } else { g.rpct += Number(t.percent); g.rnames.push(t.name) }
+  }
+  let n = 0
+  for (const g of groups.values()) {
+    n += 1
+    const rp = b.residential_candidates === 0 ? 0 : g.rpct
+    const existing = tables.batch_invoices.find((i) => i.batch_id === b.id && i.bill_key === g.key)
+    if (g.tpct === 0 && rp === 0) {
+      if (existing?.status === 'pending') tables.batch_invoices = tables.batch_invoices.filter((i) => i !== existing)
+      continue
+    }
+    const trainingAmount = Math.round(train * g.tpct) / 100
+    const residentialAmount = rp === 0 ? 0 : res === null ? null : Math.round(res * rp) / 100
+    const field = MILESTONE_FIELD[g.milestone]
+    const event = field ? b[field] ?? null : null
+    const fields = {
+      bill_no: n, tranche_name: [...g.tnames, ...(rp > 0 ? g.rnames : [])].join(' + '), milestone: g.milestone, offset_days: g.offset,
+      training_percent: g.tpct, training_amount: trainingAmount, residential_percent: rp, residential_amount: residentialAmount,
+      amount: residentialAmount === null ? null : trainingAmount + residentialAmount, event_date: event, due_date: event ? addDays(event, g.offset) : null,
+    }
+    if (!existing) {
+      tables.batch_invoices.push({
+        id: newId('inv'), batch_id: b.id, project_id: p.id, bill_key: g.key, status: 'pending', due_notified_at: null,
+        approved_by: null, approved_at: null, bill_dept_name: null, bill_account_no: null, bill_pan: null, bill_tan: null, bill_gst: null, send_note: null,
+        entry_ref: null, entry_date: null, gst_applicable: null, gst_rate: null, taxable_value: null, cgst: null, sgst: null, igst: null, total_amount: null,
+        invoice_no: null, invoice_date: null, supplier: null, invoiced_at: null, submitted_on: null, received_on: null, received_amount: null,
+        created_at: new Date().toISOString(), ...fields,
+      })
+    } else if (existing.status === 'pending') Object.assign(existing, fields)
+  }
+  // flag what has fallen due, once
+  for (const i of tables.batch_invoices.filter((x) => x.batch_id === b.id)) {
+    if (i.status === 'pending' && i.due_date && i.due_date <= iso(0) && !i.due_notified_at && i.amount !== null) {
+      notifyInvoice(BILLING_OWNERS, i, 'billing_due', `Billing due: ${invLabel(i)}. Please approve and send it to Accounts.`)
+      i.due_notified_at = new Date().toISOString()
+    }
+  }
+}
+
+// Demo copy of app.tc_payout_guard (database/017): the payout starts at the project's cost per candidate; the AVP can edit it.
+function guardPayoutUpdate(row, patch) {
+  if (patch.payout_per_candidate !== undefined && !(Number(patch.payout_per_candidate) > 0)) return 'The payout per candidate must be more than zero'
+  if (patch.payout_per_candidate !== undefined) patch.payout_per_candidate = Number(patch.payout_per_candidate)
+  delete patch.payout_default
+  return null
+}
+
+function tcWashroomProblem(row) {
+  if (!(Number(row.washroom_boys) >= 1 && Number(row.washroom_girls) >= 1)) return 'Washrooms for boys and for girls are mandatory: each must be at least 1'
+  return null
+}
+
+function tcCapacity(row) {
+  if (!row.offers_residential) { row.cap_boys_residential = 0; row.cap_girls_residential = 0 }
+  for (const k of ['cap_boys_non_residential', 'cap_girls_non_residential', 'cap_boys_residential', 'cap_girls_residential']) row[k] = Number(row[k] || 0)
+  row.capacity = row.cap_boys_non_residential + row.cap_girls_non_residential + row.cap_boys_residential + row.cap_girls_residential
+}
+
+function tcLinkProblem(t, row) {
+  const tc = tables.training_centres.find((x) => x.id === row.tc_id)
+  if (!isAvp() || !tc || !inMyZone(tc.state_id)) return `new row violates row-level security policy for table "${t}"`
+  if (t === 'tc_projects') {
+    const p = projectById(row.project_id)
+    if (!tables.project_states.some((x) => x.project_id === row.project_id && x.state_id === tc.state_id)) return 'The project does not run in the state of this centre'
+    if (!p || !(p.status === 'active' || (['revising', 'pending_approval'].includes(p.status) && p.resume_status === 'active'))) return 'A centre can be mapped only to an approved (active) project'
+    if (p.tp_id !== tc.tp_id) return 'The centre belongs to a different training partner (ICA entity) than the project'
+    if (tables.tc_projects.some((x) => x.tc_id === row.tc_id && x.project_id === row.project_id)) return 'duplicate key value violates unique constraint "tc_projects_tc_id_project_id_key"'
+  } else {
+    const jr = tables.project_job_roles.find((j) => j.id === row.job_role_id)
+    if (!jr || !tables.tc_projects.some((x) => x.tc_id === row.tc_id && x.project_id === jr.project_id)) return 'Map the centre to the project first; a job role must belong to a project the centre is mapped to'
+    if (tables.tc_job_roles.some((x) => x.tc_id === row.tc_id && x.job_role_id === row.job_role_id)) return 'duplicate key value violates unique constraint "tc_job_roles_tc_id_job_role_id_key"'
+  }
+  return null
+}
+
+function validateBatch(row, old) {
+  if (old && (row.project_id !== old.project_id || row.tc_id !== old.tc_id || row.job_role_id !== old.job_role_id)) return 'The project, centre and job role of a batch cannot be changed'
+  const p = projectById(row.project_id)
+  const tc = tables.training_centres.find((x) => x.id === row.tc_id)
+  if (!p || !tc) return 'Choose a project and a centre'
+  if (!old && !tc.is_active) return 'This training centre is closed. New batches cannot be created at a closed centre'
+  if (!old && !(p.status === 'active' || (['revising', 'pending_approval'].includes(p.status) && p.resume_status === 'active'))) return 'Batches can be created only for an approved (active) project'
+  if (!tables.project_job_roles.some((j) => j.id === row.job_role_id && j.project_id === p.id)) return 'The job role does not belong to this project'
+  if (!tables.tc_projects.some((x) => x.tc_id === tc.id && x.project_id === p.id)) return 'This centre is not mapped to the project'
+  if (!tables.tc_job_roles.some((x) => x.tc_id === tc.id && x.job_role_id === row.job_role_id)) return 'This centre is not set up to run this job role. The AVP adds the job role to the centre first'
+  if (!(Number(row.candidates) > 0)) return 'new row for relation "batches" violates check constraint "batches_candidates_check"'
+  if (row.end_date < row.start_date) return 'End date cannot be before the start date'
+  if (Number(row.residential_candidates) > Number(row.candidates)) return 'Residential candidates cannot be more than the candidates in the batch'
+  if (Number(row.residential_candidates) > 0 && !(tc.offers_residential && p.stay_type !== 'non_residential')) return 'Residential candidates need a residential project and a centre that offers the residential facility'
+  if (p.stay_type === 'residential' && Number(row.residential_candidates) !== Number(row.candidates)) return 'In a residential project every candidate of the batch is residential'
+  return null
+}
+
+const BATCH_ROLES = ['TC_CM', 'TC_ADMIN_MIS', 'ZONE_COMMANDER']
+
+const GST_STEP_COLS = ['status', 'approved_by', 'approved_at', 'bill_dept_name', 'bill_account_no', 'bill_pan', 'bill_tan', 'bill_gst', 'send_note', 'entry_ref', 'entry_date', 'gst_applicable', 'gst_rate', 'taxable_value', 'cgst', 'sgst', 'igst', 'total_amount', 'invoice_no', 'invoice_date', 'supplier', 'invoiced_by', 'invoiced_at', 'submitted_on', 'submitted_by', 'received_on', 'received_amount', 'updated_at']
+const r2 = (n) => Math.round(n * 100) / 100
+const fyOf = (d) => { const y = d.getFullYear(); const a = d.getMonth() >= 3 ? y : y - 1; return `${a}-${String((a + 1) % 100).padStart(2, '0')}` }
+const invoiceCounters = {}
+
+function guardInvoiceUpdate(row, patch) {
+  if (Object.keys(patch).some((k) => !GST_STEP_COLS.includes(k) && patch[k] !== row[k])) return 'Only the billing steps can be changed on an invoice'
+  const to = patch.status
+  if (!to || to === row.status) return null
+  const owner = BILLING_OWNERS.some(has)
+  const p = projectById(row.project_id)
+  const e = tables.training_partners.find((x) => x.id === p.tp_id)
+  if (row.status === 'pending' && to === 'sent_to_accounts') {
+    if (!owner) return 'Only the AVP can approve a billing'
+    if (!row.due_date || row.due_date > iso(0)) return 'This billing is not due yet'
+    if (row.amount === null) return 'The amount is not known: the residential rate for this centre location is missing in the project'
+    if (!(p.billing_dept_name && p.billing_account_no && p.billing_pan && p.billing_tan && p.billing_gst)) return 'Fill the department name, account number, PAN, TAN and GST in the project billing details first'
+    if (!e) return 'The project has no training partner (ICA entity) to issue the invoice'
+    if (!((e.legal_name || e.name) && e.address && e.pan && e.bank_account_no && e.bank_ifsc && e.bank_name)) return 'The training partner details are incomplete (name, address, PAN, bank name, account number and IFSC are needed on the invoice)'
+    Object.assign(patch, { approved_by: demoRole, approved_at: new Date().toISOString(), bill_dept_name: p.billing_dept_name, bill_account_no: p.billing_account_no, bill_pan: p.billing_pan, bill_tan: p.billing_tan, bill_gst: p.billing_gst })
+  } else if (row.status === 'sent_to_accounts' && to === 'invoiced') {
+    if (!has('ACCOUNTS')) return 'Only Accounts makes the entry'
+    if (!(patch.entry_ref && patch.entry_date) || patch.gst_applicable === undefined || patch.gst_applicable === null) return 'Accounting entry reference, entry date and whether GST applies are required'
+    let rate = 0
+    if (patch.gst_applicable) {
+      if (!e.gst) return 'GST is applicable but the training partner has no GST number'
+      rate = patch.gst_rate ?? 18
+    }
+    const tax = row.amount
+    const intra = (e.gst ?? '').slice(0, 2) === (row.bill_gst ?? '').slice(0, 2)
+    const half = r2(tax * rate / 200)
+    const cgst = patch.gst_applicable && intra ? half : 0
+    const igst = patch.gst_applicable && !intra ? r2(tax * rate / 100) : 0
+    const now = new Date()
+    const fy = fyOf(now)
+    const ckey = `${p.tp_id}|${fy}`
+    invoiceCounters[ckey] = (invoiceCounters[ckey] ?? 0) + 1
+    Object.assign(patch, {
+      gst_rate: rate, taxable_value: tax, cgst, sgst: cgst, igst, total_amount: r2(tax + cgst + cgst + igst),
+      invoice_no: `${e.short_code ?? e.name.slice(0, 5).toUpperCase()}/${fy}/${String(invoiceCounters[ckey]).padStart(5, '0')}`, invoice_date: iso(0), invoiced_by: demoRole, invoiced_at: now.toISOString(),
+      supplier: { name: e.legal_name ?? e.name, address: e.address, city: e.city, state: e.state_name, pincode: e.pincode, pan: e.pan, gst: e.gst, cin: e.cin, email: e.email, phone: e.phone, signatory: e.authorised_signatory,
+        bank_account_holder: e.bank_account_holder ?? e.legal_name ?? e.name, bank_name: e.bank_name, bank_branch: e.bank_branch, bank_account_no: e.bank_account_no, bank_ifsc: e.bank_ifsc },
+    })
+  } else if (row.status === 'invoiced' && to === 'submitted') {
+    if (!owner) return 'Only the AVP submits the invoice to the department'
+    if (!patch.submitted_on) return 'Give the date the invoice was submitted'
+  } else if (row.status === 'submitted' && to === 'received') {
+    if (!has('ACCOUNTS')) return 'Only Accounts records the receipt'
+    if (!patch.received_on || patch.received_amount === undefined) return 'Receipt date and amount are required'
+  } else return `Invalid billing step: ${row.status} to ${to}`
+  return null
+}
+
+function afterInvoiceStatus(i, before) {
+  if (i.status === before) return
+  const lab = invLabel(i)
+  if (i.status === 'sent_to_accounts') {
+    notifyInvoice(['ACCOUNTS'], i, 'accounts_action', `Please make the accounting entry so the invoice can be generated: ${lab}. Department: ${i.bill_dept_name}.`)
+    notifyInvoice(BILLING_OWNERS, i, 'info', `Sent to Accounts: ${lab}.`)
+  }
+  if (i.status === 'invoiced') notifyInvoice(BILLING_OWNERS, i, 'action', `Invoice ${i.invoice_no} is ready: ${lab}. Please submit it to the department.`)
+  if (i.status === 'submitted') notifyInvoice(['ACCOUNTS'], i, 'info', `Invoice submitted to the department: ${lab}. Please record the receipt when the payment arrives.`)
+  if (i.status === 'received') notifyInvoice(BILLING_OWNERS, i, 'info', `Payment received: ${lab}.`)
 }
 
 class Query {
@@ -350,6 +586,35 @@ class Query {
           if (t === 'project_tranches' && !(Number(row.percent) > 0 && Number(row.percent) <= 100)) return fail('new row violates check constraint "project_tranches_percent_check"')
           if (t === 'project_job_roles') Object.assign(row, { payable_hours: payableHours(row), cost_per_candidate: costPerCandidate(row), total_hours: totalHours(row) })
           row.id = newId(t)
+        } else if (t === 'training_partners') {
+          if (!isAdmin()) return fail('new row violates row-level security policy for table "training_partners"')
+          row.id = newId('tp'); row.is_active = true
+        } else if (t === 'training_centres') {
+          if (!isAvp() || !inMyZone(row.state_id)) return fail('new row violates row-level security policy for table "training_centres"')
+          const wp = tcWashroomProblem(row)
+          if (wp) return fail(wp)
+          if (tables.training_centres.some((x) => x.code === row.code)) return fail('duplicate key value violates unique constraint "training_centres_code_key"', '23505')
+          row.id = newId('tc'); row.is_active = true
+          tcCapacity(row)
+        } else if (t === 'tc_projects' || t === 'tc_job_roles') {
+          const problem = tcLinkProblem(t, row)
+          if (problem) return fail(problem)
+          if (t === 'tc_job_roles') {
+            const cost = tables.project_job_roles.find((x) => x.id === row.job_role_id)?.cost_per_candidate ?? null
+            row.payout_default = cost
+            row.payout_per_candidate = Number(row.payout_per_candidate) > 0 ? Number(row.payout_per_candidate) : cost
+            if (!(Number(row.payout_per_candidate) > 0)) return fail('The payout per candidate must be more than zero')
+          }
+          row.id = newId(t)
+        } else if (t === 'tc_documents') {
+          const tc = tcById(row.tc_id)
+          if (!isAvp() || !tc || !inMyZone(tc.state_id)) return fail('new row violates row-level security policy for table "tc_documents"')
+          Object.assign(row, { id: newId('d'), uploaded_by: demoRole, uploaded_at: new Date().toISOString() })
+        } else if (t === 'batches') {
+          if (!BATCH_ROLES.some(has)) return fail('new row violates row-level security policy for table "batches"')
+          const problem = validateBatch(row, null)
+          if (problem) return fail(problem)
+          Object.assign(row, { id: newId('b'), code: `B-${new Date().getFullYear()}-${String(tables.batches.length + 1).padStart(5, '0')}`, residential_candidates: Number(row.residential_candidates || 0), candidates: Number(row.candidates), certification_date: null, placement_submission_date: null, handholding_submission_date: null, assessment_date: row.assessment_date ?? null, on_hold: false, created_by: demoRole })
         } else if (t === 'project_documents') {
           if (!(isAvp() || has('ACCOUNTS'))) return fail('new row violates row-level security policy for table "project_documents"')
           Object.assign(row, { id: newId('d'), uploaded_by: demoRole, uploaded_at: new Date().toISOString() })
@@ -365,6 +630,7 @@ class Query {
           row.id = `sc-${row.code}`
         } else row.id = row.id ?? newId(t)
         tables[t].push(row)
+        if (t === 'batches') refreshBatchInvoices(row)
         added.push(row)
       }
       rows = added
@@ -381,8 +647,24 @@ class Query {
           }
         } else if (t === 'projects') {
           problem = guardProjectUpdate(row, this.payload)
+        } else if (t === 'batches') {
+          if (!BATCH_ROLES.some(has)) return fail('Not allowed')
+          problem = validateBatch({ ...row, ...this.payload }, row)
+        } else if (t === 'batch_invoices') {
+          if (!['ZONE_COMMANDER', 'ACCOUNTS'].some(has)) return fail('Not allowed')
+          problem = guardInvoiceUpdate(row, this.payload)
+        } else if (t === 'training_centres') {
+          if (!isAvp() || !inMyZone(row.state_id)) return fail('Not allowed')
+          const wp = tcWashroomProblem({ ...row, ...this.payload })
+          if (wp) return fail(wp)
+        } else if (t === 'training_partners') {
+          if (!isAdmin()) return fail('Not allowed')
+        } else if (t === 'tc_job_roles') {
+          const tc = tcById(row.tc_id)
+          if (!isAvp() || !tc || !inMyZone(tc.state_id)) return fail('Not allowed')
+          problem = guardPayoutUpdate(row, this.payload)
         } else if (t === 'schemes') {
-          if (!isAdmin()) return fail('Only HO Admin can change schemes')
+          if (!isAdmin()) return fail('Only Head - Govt Projects can change schemes')
         } else if (t === 'tender_payment_requests') {
           const to = this.payload.status
           if (row.status === 'requested' && ['entered', 'not_required'].includes(to)) {
@@ -400,6 +682,9 @@ class Query {
         const before = row.status
         Object.assign(row, this.payload, { updated_at: new Date().toISOString() })
         if (t === 'projects') afterProjectStatus(row, before)
+        if (t === 'batches') refreshBatchInvoices(row)
+        if (t === 'training_centres') tcCapacity(row)
+        if (t === 'batch_invoices') afterInvoiceStatus(row, before)
         if (t === 'tenders' && row.status !== before) {
           const lab = labelOf(row)
           if (row.status === 'go') notify(['BD'], row.id, 'info', `AVP decided to bid (Go): ${lab}. Please help prepare the bid.`)
@@ -425,6 +710,20 @@ class Query {
       }
     } else if (this.op === 'delete') {
       rows = visibleRows(t).filter(match)
+      if (t === 'tc_projects' || t === 'tc_job_roles') {
+        if (!isAvp()) return { data: null, error: null }
+        if (t === 'tc_projects') {
+          const gone = rows.map((r) => r.tc_id + r.project_id)
+          tables.tc_job_roles = tables.tc_job_roles.filter((j) => { const jr = tables.project_job_roles.find((x) => x.id === j.job_role_id); return !gone.includes(j.tc_id + jr?.project_id) })
+        }
+        tables[t] = tables[t].filter((r) => !rows.includes(r))
+        return { data: null, error: null }
+      }
+      if (t === 'tc_documents') {
+        if (!isAvp()) return { data: null, error: null }
+        tables[t] = tables[t].filter((r) => !rows.includes(r))
+        return { data: null, error: null }
+      }
       if (!PROJECT_CHILDREN.includes(t)) return fail('Delete is not allowed')
       for (const r of rows) if (!childAllowed(t, r.project_id)) return fail(`Not allowed to change ${t} now`)
       tables[t] = tables[t].filter((r) => !rows.includes(r))
@@ -449,6 +748,128 @@ class Query {
     return { data: out, error: null }
   }
 }
+
+// Sample data so every connection can be checked: five approved projects (three ICA entities, three zones), seven centres
+// with their projects, job roles and payouts, and nine batches at every stage (not started, running, completed, assessed,
+// certified, placed, hold) with bills at every billing step. Demo mode only.
+function seedProject(c) {
+  const pid = c.id
+  tables.projects.push({
+    id: pid, scheme_id: 'sc-PMV', tp_id: c.tp, code: c.code, name: c.name, tender_id: null, department: c.dept,
+    master_target: c.master, project_value: c.value, stay_type: c.stay, hours_per_day: 8, work_order_no: c.wo, work_order_date: iso(-200),
+    start_date: iso(-190), end_date: iso(300), payment_terms: 'Paid in tranches against milestones', status: 'active', created_by: 'ZONE_COMMANDER',
+    approved_by: 'demo-admin', approved_at: new Date().toISOString(), approval_note: null, submitted_at: null, resume_status: null,
+    billing_dept_name: c.dept, billing_account_no: c.acct, billing_pan: c.pan, billing_tan: c.tan, billing_gst: c.gst,
+    created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+  })
+  for (const st of c.states) tables.project_states.push({ id: newId('ps'), project_id: pid, state_id: stateId(st), target: Math.round(c.master / c.states.length) })
+  for (const r of c.roles) {
+    const jr = { id: r.id, project_id: pid, trade_id: r.trade, target: r.target, theory_hours: 40, practical_hours: 160, ojt_hours: 100, ojt_paid: false, rate_per_hour: r.rate, holiday_days: 4 }
+    Object.assign(jr, { payable_hours: payableHours(jr), cost_per_candidate: costPerCandidate(jr), total_hours: totalHours(jr) })
+    tables.project_job_roles.push(jr)
+  }
+  c.rates.forEach(([loc, rate], i) => tables.project_residential_rates.push({ id: `rr-${pid}-${i}`, project_id: pid, category: `Category ${i + 1}`, location: loc, rate_per_day: rate }))
+  const tr = [['training', 1, 'Tranche 1', 30, 'Batch start date', 10], ['training', 2, 'Tranche 2', 30, 'Certification date', 0], ['training', 3, 'Tranche 3', 40, 'Handholding submission date', 7]]
+  if (c.stay !== 'non_residential') tr.push(['residential', 1, 'Residential tranche 1', 100, 'Batch start date', 10])
+  for (const [component, seq, name, percent, milestone, offset_days] of tr) tables.project_tranches.push({ id: newId('tr'), project_id: pid, component, seq, name, percent, milestone, offset_days })
+}
+
+function seedCentre(c) {
+  const tc = { id: c.id, code: c.code, name: c.name, tp_id: c.tp, state_id: stateId(c.state), district_id: null, location: c.city, address: c.address, capacity: 0,
+    cap_boys_non_residential: c.cap[0], cap_girls_non_residential: c.cap[1], cap_boys_residential: c.cap[2], cap_girls_residential: c.cap[3],
+    tools: c.tools, infrastructure: c.infra, nsdc_tc_id: c.nsdc ?? null, washroom_boys: 2, washroom_girls: 2, offers_residential: c.res, is_active: c.active !== false }
+  tcCapacity(tc)
+  tables.training_centres.push(tc)
+  for (const [pid, roleId, payout] of c.links) {
+    if (!tables.tc_projects.some((x) => x.tc_id === c.id && x.project_id === pid)) tables.tc_projects.push({ id: `tcp-${c.id}-${pid}`, tc_id: c.id, project_id: pid })
+    const cost = tables.project_job_roles.find((x) => x.id === roleId).cost_per_candidate
+    tables.tc_job_roles.push({ id: `tcj-${c.id}-${roleId}`, tc_id: c.id, job_role_id: roleId, payout_default: cost, payout_per_candidate: payout ?? cost })
+  }
+  for (const d of c.docs ?? []) tables.tc_documents.push({ id: newId('d'), tc_id: c.id, doc_type: d[0], doc_name: null, file_name: d[1], storage_path: `demo/${d[1]}`, uploaded_by: 'ZONE_COMMANDER', uploaded_at: new Date().toISOString() })
+}
+
+function seedBatch(c) {
+  const b = { id: c.id, code: c.code, project_id: c.project, tc_id: c.tc, job_role_id: c.role, candidates: c.n, residential_candidates: c.res ?? 0,
+    start_date: iso(c.s), end_date: iso(c.e), assessment_date: c.a !== undefined ? iso(c.a) : null, certification_date: c.c !== undefined ? iso(c.c) : null,
+    placement_submission_date: c.p !== undefined ? iso(c.p) : null, handholding_submission_date: c.h !== undefined ? iso(c.h) : null, on_hold: Boolean(c.hold), created_by: 'TC_CM' }
+  tables.batches.push(b)
+  refreshBatchInvoices(b)
+  return b
+}
+
+// Moves a bill through the billing steps with the same rules as the real flow (roles switched for each step).
+function seedBillSteps(batchId, billNo, upTo, gst = true) {
+  const inv = tables.batch_invoices.find((i) => i.batch_id === batchId && i.bill_no === billNo)
+  if (!inv) return
+  const steps = [
+    ['sent_to_accounts', 'ZONE_COMMANDER', {}],
+    ['invoiced', 'ACCOUNTS', { entry_ref: `ACC/2026/${String(100 + billNo + inv.id.length)}`, entry_date: iso(-1), gst_applicable: gst, gst_rate: gst ? 18 : 0 }],
+    ['submitted', 'ZONE_COMMANDER', { submitted_on: iso(-1) }],
+    ['received', 'ACCOUNTS', { received_on: iso(0), received_amount: null }],
+  ]
+  const prev = [demoRole, demoZone]
+  for (const [to, role, extra] of steps) {
+    demoRole = role
+    const patch = { status: to, ...extra }
+    if (to === 'received') patch.received_amount = inv.total_amount
+    const problem = guardInvoiceUpdate(inv, patch)
+    if (problem) { console.warn('demo seed:', problem); break }
+    Object.assign(inv, patch)
+    if (to === upTo) break
+  }
+  ;[demoRole, demoZone] = prev
+}
+
+function seedDemoBilling() {
+  seedProject({ id: 'p-seed', code: 'PRJ-PMV-2026-0000', name: 'Gujarat PM Vishwakarma skilling 2026', dept: 'Gujarat Skill Development Mission', tp: 'tp-1', master: 1000, value: 6000000, stay: 'both', wo: 'GSDM/WO/2026/118',
+    acct: '39201744852', pan: 'AAAGG1234C', tan: 'AHMG01234B', gst: '24AAAGG1234C1ZV', states: ['GJ'], roles: [{ id: 'jr-seed', trade: 'tr-2', target: 1000, rate: 30 }], rates: [['Ahmedabad', 375], ['Mehsana', 325], ['Kheralu', 250]] })
+  seedProject({ id: 'p-ka', code: 'PRJ-PMV-2026-0001', name: 'Karnataka PM Vishwakarma skilling 2026', dept: 'Karnataka Skill Development Corporation', tp: 'tp-1', master: 600, value: 3600000, stay: 'non_residential', wo: 'KSDC/WO/2026/044',
+    acct: '52010098321', pan: 'AAAGK2345D', tan: 'BLRK04567C', gst: '29AAAGK2345D1ZP', states: ['KA'], roles: [{ id: 'jr-ka', trade: 'tr-1', target: 600, rate: 30 }], rates: [] })
+  seedProject({ id: 'p-rj', code: 'PRJ-PMV-2026-0002', name: 'Rajasthan PM Vishwakarma skilling 2026', dept: 'Rajasthan Skill and Livelihood Development Corporation', tp: 'tp-2', master: 800, value: 4800000, stay: 'both', wo: 'RSLDC/WO/2026/071',
+    acct: '71200033411', pan: 'AAAGR3456E', tan: 'JPRR05678D', gst: '08AAAGR3456E1ZM', states: ['RJ'], roles: [{ id: 'jr-rj1', trade: 'tr-3', target: 400, rate: 28 }, { id: 'jr-rj2', trade: 'tr-4', target: 400, rate: 32 }], rates: [['Jaipur', 350], ['Jodhpur', 300]] })
+  seedProject({ id: 'p-wb', code: 'PRJ-PMV-2026-0003', name: 'West Bengal PM Vishwakarma skilling 2026', dept: 'West Bengal State Council for Vocational Training', tp: 'tp-3', master: 500, value: 3000000, stay: 'residential', wo: 'WBSCVT/WO/2026/019',
+    acct: '90110022557', pan: 'AAAGW4567F', tan: 'CALW06789E', gst: '19AAAGW4567F1ZK', states: ['WB'], roles: [{ id: 'jr-wb', trade: 'tr-5', target: 500, rate: 30 }], rates: [['Kolkata', 400]] })
+  seedProject({ id: 'p-mp', code: 'PRJ-PMV-2026-0004', name: 'Madhya Pradesh PM Vishwakarma skilling 2026', dept: 'MP State Skill Development Society', tp: 'tp-1', master: 300, value: 1800000, stay: 'non_residential', wo: 'MPSSDS/WO/2026/052',
+    acct: '61000044120', pan: 'AAAGM5678G', tan: 'BPLM07890F', gst: '23AAAGM5678G1ZH', states: ['MP'], roles: [{ id: 'jr-mp', trade: 'tr-6', target: 300, rate: 32 }], rates: [] })
+
+  seedCentre({ id: 'tc-1', code: 'TC-GJ-001', name: 'Ahmedabad Skill Centre', tp: 'tp-1', state: 'GJ', city: 'Ahmedabad', address: 'Naroda, Ahmedabad', cap: [40, 40, 20, 20], res: true, nsdc: 'TC-NSDC-12345',
+    tools: 'Sewing machines, overlockers, cutting tables', infra: '3 classrooms, hostel for 40, separate washrooms', links: [['p-seed', 'jr-seed']], docs: [['rent_agreement', 'Ahmedabad rent agreement.pdf'], ['electricity_bill', 'Electricity bill Nov.pdf'], ['centre_drawing', 'Centre drawing.pdf']] })
+  seedCentre({ id: 'tc-2', code: 'TC-GJ-002', name: 'Mehsana Skill Centre', tp: 'tp-1', state: 'GJ', city: 'Mehsana', address: 'Mehsana', cap: [40, 40, 0, 0], res: false, tools: 'Sewing machines', infra: '2 classrooms', links: [['p-seed', 'jr-seed', 5500]], docs: [['rent_agreement', 'Mehsana rent agreement.pdf']] })
+  seedCentre({ id: 'tc-3', code: 'TC-KA-001', name: 'Bengaluru Skill Centre', tp: 'tp-1', state: 'KA', city: 'Bengaluru', address: 'Peenya, Bengaluru', cap: [30, 30, 0, 0], res: false, nsdc: 'TC-NSDC-22871', tools: 'Carpentry workshop tools', infra: 'Workshop, 2 classrooms', links: [['p-ka', 'jr-ka']], docs: [['rent_agreement', 'Bengaluru lease.pdf']] })
+  seedCentre({ id: 'tc-4', code: 'TC-RJ-001', name: 'Jaipur Skill Centre', tp: 'tp-2', state: 'RJ', city: 'Jaipur', address: 'Sanganer, Jaipur', cap: [30, 30, 20, 20], res: true, tools: 'Potter wheels, kiln, forge', infra: 'Hostel for 40, 3 classrooms', links: [['p-rj', 'jr-rj1'], ['p-rj', 'jr-rj2']], docs: [['rent_agreement', 'Jaipur rent agreement.pdf'], ['centre_drawing', 'Jaipur drawing.pdf']] })
+  seedCentre({ id: 'tc-5', code: 'TC-RJ-002', name: 'Jodhpur Skill Centre', tp: 'tp-2', state: 'RJ', city: 'Jodhpur', address: 'Basni, Jodhpur', cap: [25, 25, 0, 0], res: false, tools: 'Forge, anvils', infra: '2 classrooms', links: [['p-rj', 'jr-rj2']], docs: [] })
+  seedCentre({ id: 'tc-6', code: 'TC-WB-001', name: 'Kolkata Skill Centre', tp: 'tp-3', state: 'WB', city: 'Kolkata', address: 'Salt Lake, Kolkata', cap: [0, 0, 25, 25], res: true, tools: 'Masonry practice yard', infra: 'Hostel for 50, practice yard', links: [['p-wb', 'jr-wb']], docs: [['rent_agreement', 'Kolkata rent agreement.pdf'], ['electricity_bill', 'Kolkata electricity bill.pdf']] })
+  seedCentre({ id: 'tc-7', code: 'TC-MP-001', name: 'Indore Skill Centre (closed)', tp: 'tp-1', state: 'MP', city: 'Indore', address: 'Vijay Nagar, Indore', cap: [20, 20, 0, 0], res: false, active: false, tools: 'Jewellery workbenches', infra: '2 classrooms', links: [['p-mp', 'jr-mp']], docs: [] })
+
+  // 1 Running at Mehsana, Completed at Ahmedabad (billing due), 2 Karnataka: Assessed and Running (bill due today)
+  seedBatch({ id: 'b-seed-1', code: 'B-2026-00001', project: 'p-seed', tc: 'tc-1', role: 'jr-seed', n: 30, res: 15, s: -40, e: -10 })
+  seedBatch({ id: 'b-seed-2', code: 'B-2026-00002', project: 'p-seed', tc: 'tc-2', role: 'jr-seed', n: 25, s: -5, e: 25 })
+  const b3 = seedBatch({ id: 'b-3', code: 'B-2026-00003', project: 'p-ka', tc: 'tc-3', role: 'jr-ka', n: 30, s: -80, e: -50, a: -45 })
+  seedBillSteps(b3.id, 1, 'received')
+  seedBatch({ id: 'b-4', code: 'B-2026-00004', project: 'p-ka', tc: 'tc-3', role: 'jr-ka', n: 28, s: -10, e: 20 })
+  // 3 Rajasthan: Completed (bill sent to Accounts), Certified (bills invoiced and submitted)
+  const b5 = seedBatch({ id: 'b-5', code: 'B-2026-00005', project: 'p-rj', tc: 'tc-4', role: 'jr-rj1', n: 40, res: 20, s: -30, e: -5 })
+  seedBillSteps(b5.id, 1, 'sent_to_accounts')
+  const b6 = seedBatch({ id: 'b-6', code: 'B-2026-00006', project: 'p-rj', tc: 'tc-5', role: 'jr-rj2', n: 25, s: -95, e: -65, a: -60, c: -50 })
+  seedBillSteps(b6.id, 1, 'received'); seedBillSteps(b6.id, 2, 'submitted')
+  // 4 West Bengal (Rojgar Vikas, no GST): Placed with every bill received; and one on Hold
+  const b7 = seedBatch({ id: 'b-7', code: 'B-2026-00007', project: 'p-wb', tc: 'tc-6', role: 'jr-wb', n: 30, res: 30, s: -170, e: -140, a: -135, c: -125, p: -100, h: -90 })
+  for (const n of [1, 2, 3]) seedBillSteps(b7.id, n, 'received', false)
+  seedBatch({ id: 'b-8', code: 'B-2026-00008', project: 'p-wb', tc: 'tc-6', role: 'jr-wb', n: 24, res: 24, s: -20, e: 10, hold: true })
+  // 5 Madhya Pradesh: not started (centre since closed: no new batches can be added)
+  seedBatch({ id: 'b-9', code: 'B-2026-00009', project: 'p-mp', tc: 'tc-7', role: 'jr-mp', n: 20, s: 15, e: 45 })
+
+  // bill notifications again, from the final state: only bills still waiting are flagged to the AVP of their zone
+  tables.notifications = tables.notifications.filter((n) => !n.invoice_id)
+  for (const i of tables.batch_invoices) {
+    if (i.status === 'pending' && i.due_date && i.due_date <= iso(0) && i.amount !== null) {
+      notifyInvoice(BILLING_OWNERS, i, 'billing_due', `Billing due: ${invLabel(i)}. Please approve and send it to Accounts.`)
+      i.due_notified_at = new Date().toISOString()
+    } else if (i.status === 'sent_to_accounts') notifyInvoice(['ACCOUNTS'], i, 'accounts_action', `Please make the accounting entry so the invoice can be generated: ${invLabel(i)}. Department: ${i.bill_dept_name}.`)
+    else if (i.status === 'invoiced') notifyInvoice(BILLING_OWNERS, i, 'action', `Invoice ${i.invoice_no} is ready: ${invLabel(i)}. Please submit it to the department.`)
+  }
+}
+seedDemoBilling()
 
 export const demoClient = {
   from: (table) => new Query(table),

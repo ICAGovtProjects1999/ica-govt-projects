@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { useAuth } from '../../auth/context'
 import { formatMoney } from '../../lib/format'
 import { MILESTONES, SPLITS, STAY_TYPES, costPerCandidate, hasResidential, missingItems, payableHours, roleValue, round2, totalHours, trainingDays } from '../../lib/projects'
 import { db } from '../../lib/supabase'
@@ -9,6 +8,7 @@ import BillingPreview from './BillingPreview'
 const EMPTY = {
   tender_id: '', name: '', scheme_id: '', department: '', master_target: '', project_value: '', work_order_no: '', work_order_date: '',
   start_date: '', end_date: '', payment_terms: '', stay_type: 'non_residential', hours_per_day: 8,
+  tp_id: '', billing_dept_name: '', billing_account_no: '', billing_pan: '', billing_tan: '', billing_gst: '',
 }
 const NUMERIC = ['master_target', 'project_value', 'hours_per_day']
 const BLANK_ROLE = { trade_id: '', target: '', theory_hours: '', practical_hours: '', ojt_hours: '', ojt_paid: false, rate_per_hour: '', holiday_days: '' }
@@ -25,7 +25,6 @@ export default function ProjectForm() {
   const { id } = useParams()
   const [params] = useSearchParams()
   const navigate = useNavigate()
-  const { roles } = useAuth()
   const [form, setForm] = useState(EMPTY)
   const [status, setStatus] = useState('draft')
   const [stateRows, setStateRows] = useState([{ state_id: '', target: '' }])
@@ -36,7 +35,6 @@ export default function ProjectForm() {
   const [resTranches, setResTranches] = useState([{ name: 'Residential tranche 1', percent: '', milestone: '', offset_days: '' }])
   const [rates, setRates] = useState([{ category: 'Category 1', location: '', rate_per_day: '' }])
   const [notice, setNotice] = useState(null)
-  const [partnerIds, setPartnerIds] = useState([])
   const [lists, setLists] = useState({ states: [], schemes: [], partners: [], trades: [], districts: [] })
   const [wonTenders, setWonTenders] = useState([])
   const [error, setError] = useState(null)
@@ -59,9 +57,8 @@ export default function ProjectForm() {
       id ? db.from('project_allocations').select('dimension, district_id, category, target').eq('project_id', id) : empty,
       id ? db.from('project_job_roles').select('*').eq('project_id', id) : empty,
       id ? db.from('project_tranches').select('name, percent, seq, component, milestone, offset_days').eq('project_id', id).order('seq') : empty,
-      id ? db.from('project_tps').select('tp_id').eq('project_id', id) : empty,
       id ? db.from('project_residential_rates').select('category, location, rate_per_day').eq('project_id', id) : empty,
-    ]).then(([st, sc, tp, tr, di, wt, used, p, ps, pa, pj, pt, pp, rr]) => {
+    ]).then(([st, sc, tp, tr, di, wt, used, p, ps, pa, pj, pt, rr]) => {
       if (cancelled) return
       setLists({ states: st.data ?? [], schemes: sc.data ?? [], partners: tp.data ?? [], trades: tr.data ?? [], districts: di.data ?? [] })
       const taken = new Set((used.data ?? []).map((r) => r.tender_id).filter(Boolean))
@@ -81,13 +78,12 @@ export default function ProjectForm() {
         const trRows = (c) => (pt.data ?? []).filter((r) => (r.component ?? 'training') === c).map((r) => ({ name: r.name, percent: r.percent, milestone: r.milestone ?? '', offset_days: r.offset_days ?? 0 }))
         if (trRows('training').length) setTranches(trRows('training'))
         if (trRows('residential').length) setResTranches(trRows('residential'))
-        setPartnerIds((pp.data ?? []).map((r) => r.tp_id))
         if (rr.data?.length) setRates(rr.data.map((r) => ({ category: r.category, location: r.location, rate_per_day: r.rate_per_day })))
       } else if (params.get('tender')) {
         const t = available.find((x) => x.id === params.get('tender'))
         if (t) fillFromTender(t)
       }
-      const err = [st, sc, tp, tr, di, wt, used, p, ps, pa, pj, pt, pp, rr].find((r) => r.error)
+      const err = [st, sc, tp, tr, di, wt, used, p, ps, pa, pj, pt, rr].find((r) => r.error)
       if (err) setError(err.error.message)
     })
     return () => {
@@ -173,7 +169,6 @@ export default function ProjectForm() {
       states: stateRows.filter((r) => r.state_id), jobRoles: jobRoles.filter((r) => r.trade_id), allocations,
       rates: withRes ? rates.filter((r) => r.location) : [],
       tranches: [...tranches.filter((t) => t.name || t.percent).map((t) => ({ ...t, component: 'training' })), ...(withRes ? resTranches.filter((t) => t.name || t.percent).map((t) => ({ ...t, component: 'residential' })) : [])],
-      partners: partnerIds,
     },
   )
 
@@ -222,7 +217,6 @@ export default function ProjectForm() {
       }))],
       ['project_tranches', tr.map((t, i) => ({ project_id: pid, seq: i + 1, name: t.name, percent: num(t.percent), component: t.component, milestone: t.milestone || null, offset_days: t.milestone ? num(t.offset_days) : 0 }))],
       ['project_residential_rates', withRes ? rates.filter((r) => r.location).map((r) => ({ project_id: pid, category: r.category || 'Category 1', location: r.location.trim(), rate_per_day: num(r.rate_per_day) })) : []],
-      ['project_tps', partnerIds.map((tp) => ({ project_id: pid, tp_id: tp }))],
     ]
     for (const [table, rows] of steps) {
       const del = await db.from(table).delete().eq('project_id', pid)
@@ -243,15 +237,14 @@ export default function ProjectForm() {
     </label>
   )
   const afterApproval = id && status !== 'draft'
-  const isAdmin = roles.includes('HO_ADMIN')
-
+  
   return (
     <form onSubmit={save} className="card">
       <h1>{id ? 'Edit project' : 'New project'}</h1>
       {afterApproval ? (
-        <p className="notice">This project is {status === 'closed' ? 'closed' : 'approved'}. You can still change it; every change is kept in the audit log{isAdmin ? '' : ' and Head Office can see it'}. The completeness checks below are shown for your guidance.</p>
+        <p className="notice">This approved project is on hold while you prepare changes. Save your changes here, then press Submit changes on the project page. Head - Govt Projects must approve them before the project resumes. Batches, attendance and training carry on meanwhile.</p>
       ) : (
-        <p className="muted">Save as a draft first. The project goes to Head Office for approval only when you press Submit on the project page, and only when everything below is complete.</p>
+        <p className="muted">Save as a draft first. The project goes to Head - Govt Projects for approval only when you press Submit on the project page, and only when everything below is complete.</p>
       )}
       {error && <p className="error">{error}</p>}
 
@@ -297,6 +290,15 @@ export default function ProjectForm() {
         {field('project_value', 'Project value (Rs)', { type: 'number', min: 0, step: 'any', placeholder: computedValue > 0 ? `worked out from job roles: ${Math.round(computedValue)}` : '' })}
       </div>
       {computedValue > 0 && <p className="muted">Training value worked out from the job roles below (target x cost per candidate): {formatMoney(computedValue)}. If you leave the project value empty, this figure is used.</p>}
+      <h2>Billing details of the department</h2>
+      <p className="muted">Sent to the Accounts team with every billing request. Needed before the first invoice can be sent to Accounts; you can add them later.</p>
+      <div className="grid2">
+        {field('billing_dept_name', 'Department name (as on invoice)')}
+        {field('billing_account_no', 'Account number')}
+        {field('billing_pan', 'PAN')}
+        {field('billing_tan', 'TAN')}
+        {field('billing_gst', 'GST number')}
+      </div>
       <label>Payment terms<textarea rows={2} value={form.payment_terms} onChange={set('payment_terms')} /></label>
 
       <h2>Allocation of the master target</h2>
@@ -329,7 +331,7 @@ export default function ProjectForm() {
       </p>
 
       <h3>District-wise (optional)</h3>
-      {lists.districts.length === 0 && <p className="muted">No districts in master data yet. Head Office adds them under Master data.</p>}
+      {lists.districts.length === 0 && <p className="muted">No districts in master data yet. Head - Govt Projects adds them under Master data.</p>}
       {districtRows.length > 0 && (
         <table>
           <thead><tr><th>District</th><th>Target</th><th /></tr></thead>
@@ -373,7 +375,7 @@ export default function ProjectForm() {
 
       <h2>Job roles and training hours</h2>
       <p className="muted">Job role and trade mean the same. Each job role has its own training hours. Tick "OJT paid" only when the scheme pays for on-the-job training. Cost per candidate = payable hours x rate per hour. The job role targets must add up to the master target.</p>
-      {lists.trades.length === 0 && <p className="muted">No job roles in master data yet. Head Office adds them under Master data.</p>}
+      {lists.trades.length === 0 && <p className="muted">No job roles in master data yet. Head - Govt Projects adds them under Master data.</p>}
       <table>
         <thead>
           <tr><th>Job role</th><th>Target</th><th>Theory hrs</th><th>Practical hrs</th><th>OJT hrs</th><th>OJT paid</th><th>Rate / hour (Rs)</th><th>Payable hrs</th><th>Cost per candidate</th>{withRes && <><th>Holidays (days)</th><th>Training days</th></>}<th /></tr>
@@ -433,8 +435,7 @@ export default function ProjectForm() {
       )}
 
       <h2>Payment tranches and milestones</h2>
-      <p className="muted">Batch billing = candidates in the batch x cost per candidate. It is paid in tranches, each a percentage of the batch billing, for example Tranche 1 at 30%. Add as many as the work order has; each set must add up to 100%. Tick "Payment milestone" on a tranche, choose the event that makes it due (batch start date, certification date, handholding report submission date and so on) and how many days after that event, for example batch start date + 10 days. When the training centre records that date for a batch, the due date is worked out for that batch and the tranche is raised in Billing. Later, Accounts and the AVP are flagged amber after 7 days and red after 15 days if an invoice is not raised, and again at 30 and 90 days if the payment is not received.</p>
-      <datalist id="milestone-list">{MILESTONES.map((m) => <option key={m} value={m} />)}</datalist>
+      <p className="muted">Batch billing = candidates in the batch x cost per candidate. It is paid in tranches, each a percentage of the batch billing, for example Tranche 1 at 30%. Add as many as the work order has; each set must add up to 100%. Tick "Payment milestone" on a tranche, choose the event that makes it due (batch start date, batch end date, certification date, placement submission date or handholding submission date; the same choices for training and residential) and how many days after that event, for example batch start date + 10 days. When the training centre records that date for a batch, the due date is worked out for that batch and the tranche is raised in Billing. Later, Accounts and the AVP are flagged amber after 7 days and red after 15 days if an invoice is not raised, and again at 30 and 90 days if the payment is not received.</p>
       {[
         { title: 'Training payment tranches', rows: tranches, set: setTranches, pct: tranchePct, label: 'Tranche', show: true },
         { title: 'Residential payment tranches', rows: resTranches, set: setResTranches, pct: resPct, label: 'Residential tranche', show: withRes },
@@ -448,8 +449,10 @@ export default function ProjectForm() {
                 <tr key={i}>
                   <td><input value={t.name} placeholder={`${g.label} ${i + 1}`} onChange={editRow(g.rows, g.set, i, 'name')} /></td>
                   <td><input type="number" min="0" max="100" step="any" value={t.percent} onChange={editPercent(g.rows, g.set, i)} /></td>
-                  <td><input type="checkbox" checked={t.milestone !== ''} aria-label="Payment milestone" onChange={(e) => g.set(g.rows.map((r, n) => (n === i ? { ...r, milestone: e.target.checked ? (g.title.startsWith('Res') ? 'Batch end date' : 'Batch start date') : '', offset_days: '' } : r)))} /></td>
-                  <td>{t.milestone !== '' && <input list="milestone-list" value={t.milestone} onChange={editRow(g.rows, g.set, i, 'milestone')} />}</td>
+                  <td><input type="checkbox" checked={t.milestone !== ''} aria-label="Payment milestone" onChange={(e) => g.set(g.rows.map((r, n) => (n === i ? { ...r, milestone: e.target.checked ? 'Batch start date' : '', offset_days: '' } : r)))} /></td>
+                  <td>{t.milestone !== '' && <select value={t.milestone} onChange={editRow(g.rows, g.set, i, 'milestone')}>
+                      {[...MILESTONES, ...(MILESTONES.includes(t.milestone) ? [] : [t.milestone])].map((m) => <option key={m} value={m}>{m}</option>)}
+                    </select>}</td>
                   <td>{t.milestone !== '' && <input type="number" min="0" style={{ width: 80 }} value={t.offset_days} onChange={editRow(g.rows, g.set, i, 'offset_days')} />}</td>
                   <td><button type="button" className="secondary" onClick={() => g.set(g.rows.filter((_, n) => n !== i))}>Remove</button></td>
                 </tr>
@@ -465,21 +468,14 @@ export default function ProjectForm() {
       <h3>Billing worked out</h3>
       <BillingPreview project={form} jobRoles={jobRoles.filter((r) => r.trade_id)} tranches={tranches} nameOf={tradeName} rates={withRes ? rates.filter((r) => r.location && num(r.rate_per_day) > 0) : []} residentialTranches={resTranches} />
 
-      <h2>Training partners</h2>
-      {lists.partners.length === 0 ? <p className="muted">No training partners yet. Head Office adds them in the training partners module.</p> : (
-        <div className="checklist">
-          {lists.partners.map((p) => (
-            <label key={p.id} className="inline">
-              <input
-                type="checkbox"
-                checked={partnerIds.includes(p.id)}
-                onChange={(e) => setPartnerIds(e.target.checked ? [...partnerIds, p.id] : partnerIds.filter((x) => x !== p.id))}
-              />
-              {p.name}
-            </label>
-          ))}
-        </div>
-      )}
+      <h2>Training partner (ICA entity)</h2>
+      <p className="muted">The one ICA entity that runs this project and raises its invoices. Its address, PAN, GST and bank details come from the training partner master.</p>
+      <label><span className="req">ICA entity</span>
+        <select value={form.tp_id} onChange={(e) => setForm((f) => ({ ...f, tp_id: e.target.value }))}>
+          <option value="">Select</option>
+          {lists.partners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+      </label>
 
       {gaps.length > 0 && (
         <div className="card flagbox">

@@ -16,6 +16,15 @@ import TenderList from './pages/tenders/TenderList'
 import ProjectDetail from './pages/projects/ProjectDetail'
 import ProjectForm from './pages/projects/ProjectForm'
 import ProjectList from './pages/projects/ProjectList'
+import PartnerList from './pages/partners/PartnerList'
+import CentreDetail from './pages/centres/CentreDetail'
+import CentreForm from './pages/centres/CentreForm'
+import CentreList from './pages/centres/CentreList'
+import BatchDetail from './pages/batches/BatchDetail'
+import BatchForm from './pages/batches/BatchForm'
+import BatchList from './pages/batches/BatchList'
+import BillingDetail from './pages/billing/BillingDetail'
+import BillingList from './pages/billing/BillingList'
 
 function NoAccess() {
   const { signOut, profile } = useAuth()
@@ -23,7 +32,7 @@ function NoAccess() {
     <div className="login">
       <h1>No access yet</h1>
       <p className="muted">
-        {profile?.email ?? 'This account'} is signed in but has no active role. Ask Head Office to assign a role and scope.
+        {profile?.email ?? 'This account'} is signed in but has no active role. Ask Head - Govt Projects to assign a role and scope.
       </p>
       <button type="button" onClick={signOut}>Sign out</button>
     </div>
@@ -36,7 +45,7 @@ function Gate() {
   if (!signedIn) return <Login />
   if (!hasAccess) return <NoAccess />
 
-  const planned = MODULES.filter((m) => !['dashboard', 'masterdata', 'users', 'tenders', 'projects'].includes(m.key))
+  const planned = MODULES.filter((m) => !['dashboard', 'masterdata', 'users', 'tenders', 'projects', 'partners', 'centres', 'batches', 'billing'].includes(m.key))
   return (
     <Routes>
       <Route element={<Layout />}>
@@ -52,6 +61,16 @@ function Gate() {
         <Route path="projects/new" element={<RequireModule module="projects"><ProjectForm /></RequireModule>} />
         <Route path="projects/:id" element={<RequireModule module="projects"><ProjectDetail /></RequireModule>} />
         <Route path="projects/:id/edit" element={<RequireModule module="projects"><ProjectForm /></RequireModule>} />
+        <Route path="partners" element={<RequireModule module="partners"><PartnerList /></RequireModule>} />
+        <Route path="centres" element={<RequireModule module="centres"><CentreList /></RequireModule>} />
+        <Route path="centres/new" element={<RequireModule module="centres"><CentreForm /></RequireModule>} />
+        <Route path="centres/:id" element={<RequireModule module="centres"><CentreDetail /></RequireModule>} />
+        <Route path="centres/:id/edit" element={<RequireModule module="centres"><CentreForm /></RequireModule>} />
+        <Route path="batches" element={<RequireModule module="batches"><BatchList /></RequireModule>} />
+        <Route path="batches/new" element={<RequireModule module="batches"><BatchForm /></RequireModule>} />
+        <Route path="batches/:id" element={<RequireModule module="batches"><BatchDetail /></RequireModule>} />
+        <Route path="billing" element={<RequireModule module="billing"><BillingList /></RequireModule>} />
+        <Route path="billing/:id" element={<RequireModule module="billing"><BillingDetail /></RequireModule>} />
         {planned.map((m) => (
           <Route key={m.key} path={m.path.slice(1)} element={<RequireModule module={m.key}><ComingSoon module={m.key} /></RequireModule>} />
         ))}

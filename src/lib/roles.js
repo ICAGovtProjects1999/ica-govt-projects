@@ -4,10 +4,9 @@
 // Source: design document, sections 2 and 4.
 
 export const ROLES = {
-  HO_ADMIN:          { name: 'Head Office / Admin',    scope: 'global' },
+  HO_ADMIN:          { name: 'Head - Govt Projects',    scope: 'global' },
   BD:                { name: 'BD team',                scope: 'global' },
-  ZONE_COMMANDER:    { name: 'Zone Commander (AVP)',   scope: 'zone' },
-  STATE_COORDINATOR: { name: 'State coordinator',      scope: 'state' },
+  ZONE_COMMANDER:    { name: 'AVP (Zone Commander)',   scope: 'zone' },
   TC_CM:             { name: 'TC Centre Manager',      scope: 'tc' },
   TC_ADMIN_MIS:      { name: 'TC Admin / MIS',         scope: 'tc' },
   TC_PLACEMENT:      { name: 'TC Placement',           scope: 'tc' },
@@ -51,7 +50,6 @@ export const ROLE_MODULES = {
   HO_ADMIN: MODULES.map((m) => m.key),
   BD: ['dashboard', 'tenders', 'reports', 'masterdata'],
   ZONE_COMMANDER: ['tenders', 'partners', 'billing', 'payments', 'audit', ...FIELD_OPS],
-  STATE_COORDINATOR: [...FIELD_OPS, 'audit'],
   TC_CM: ['dashboard', 'centres', 'batches', 'trainers', 'trainees', 'attendance', 'assessments',
     'certificates', 'placements', 'handholding', 'payments', 'flags', 'audit', 'reports'],
   TC_ADMIN_MIS: ['dashboard', 'batches', 'trainers', 'trainees', 'attendance', 'certificates', 'flags', 'reports'],
@@ -63,8 +61,7 @@ export const ROLE_MODULES = {
     'attendance', 'assessments', 'certificates', 'placements', 'handholding', 'flags', 'audit', 'reports', 'masterdata'],
   ACCOUNTS: ['dashboard', 'tenders', 'projects', 'billing', 'payments', 'flags', 'reports'],
   PAYMENT: ['dashboard', 'tenders', 'payments', 'flags', 'reports'],
-  MANAGEMENT: ['dashboard', 'tenders', 'projects', 'partners', 'centres', 'batches', 'trainees', 'placements',
-    'flags', 'billing', 'payments', 'reports', 'masterdata'],
+  MANAGEMENT: ['dashboard', 'tenders', 'projects', 'partners', 'flags', 'billing', 'payments', 'reports', 'masterdata'],
 }
 
 export function modulesForRoles(roleCodes) {

@@ -52,7 +52,7 @@ create trigger on_auth_user_created
   for each row execute function app.handle_new_user();
 
 -- --------------------------------------------------------- user_scopes
--- A user can hold several (role, scope) pairs, e.g. a State coordinator for two states.
+-- A user can hold several (role, scope) pairs, e.g. an AVP for a zone plus a state.
 create table public.user_scopes (
   id          uuid primary key default gen_random_uuid(),
   user_id     uuid not null references public.profiles(id) on delete cascade,
