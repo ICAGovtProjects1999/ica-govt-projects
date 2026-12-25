@@ -27,6 +27,9 @@ import BatchForm from './pages/batches/BatchForm'
 import BatchList from './pages/batches/BatchList'
 import BillingDetail from './pages/billing/BillingDetail'
 import BillingList from './pages/billing/BillingList'
+import CandidateDetail from './pages/candidates/CandidateDetail'
+import CandidateList from './pages/candidates/CandidateList'
+import CandidateUpload from './pages/candidates/CandidateUpload'
 import PaymentsPage from './pages/payments/PaymentsPage'
 import TrainerList from './pages/trainers/TrainerList'
 import TrainerProfile from './pages/trainers/TrainerProfile'
@@ -70,7 +73,7 @@ function Gate() {
   if (!signedIn) return <Login />
   if (!hasAccess) return <TrainerOnly />
 
-  const planned = MODULES.filter((m) => !['dashboard', 'masterdata', 'users', 'tenders', 'projects', 'partners', 'centres', 'batches', 'billing', 'trainers', 'myprofile', 'payments'].includes(m.key))
+  const planned = MODULES.filter((m) => !['dashboard', 'masterdata', 'users', 'tenders', 'projects', 'partners', 'centres', 'batches', 'billing', 'trainers', 'myprofile', 'payments', 'trainees'].includes(m.key))
   return (
     <Routes>
       <Route element={<Layout />}>
@@ -99,6 +102,10 @@ function Gate() {
         <Route path="my-profile" element={<RequireModule module="myprofile"><TrainerProfile self /></RequireModule>} />
         <Route path="billing" element={<RequireModule module="billing"><BillingList /></RequireModule>} />
         <Route path="billing/:id" element={<RequireModule module="billing"><BillingDetail /></RequireModule>} />
+        <Route path="candidates" element={<RequireModule module="trainees"><CandidateList /></RequireModule>} />
+        <Route path="candidates/new" element={<RequireModule module="trainees"><CandidateDetail /></RequireModule>} />
+        <Route path="candidates/upload" element={<RequireModule module="trainees"><CandidateUpload /></RequireModule>} />
+        <Route path="candidates/:id" element={<RequireModule module="trainees"><CandidateDetail /></RequireModule>} />
         <Route path="payments" element={<RequireModule module="payments"><PaymentsPage /></RequireModule>} />
         {planned.map((m) => (
           <Route key={m.key} path={m.path.slice(1)} element={<RequireModule module={m.key}><ComingSoon module={m.key} /></RequireModule>} />

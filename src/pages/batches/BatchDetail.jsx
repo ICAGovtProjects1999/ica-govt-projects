@@ -5,6 +5,7 @@ import { INVOICE_STATUS, invoiceFlag } from '../../lib/billing'
 import { BATCH_STATUS_STYLE, batchStatus, billingStatus } from '../../lib/batches'
 import { formatDate, formatMoney } from '../../lib/format'
 import { db } from '../../lib/supabase'
+import EnrolmentCard from './EnrolmentCard'
 import RetainerCard from './RetainerCard'
 import DateInput from '../../components/DateInput'
 
@@ -27,10 +28,11 @@ export default function BatchDetail() {
   const [history, setHistory] = useState([])
   const [pool, setPool] = useState([])
   const [swap, setSwap] = useState({ trainer_id: '', reason: '' })
+  const [today] = useState(() => new Date().toISOString().slice(0, 10))
 
   const load = useCallback(async () => {
     const [b, i, h] = await Promise.all([
-      db.from('batches').select('*, projects(code, name, stay_type, schemes(code)), training_centres(code, name, location), project_job_roles(trades(name)), trainers(id, code, full_name, mobile)').eq('id', id).maybeSingle(),
+      db.from('batches').select('*, projects(code, name, stay_type, schemes(code)), training_centres(code, name, location, offers_residential), project_job_roles(trades(name)), trainers(id, code, full_name, mobile)').eq('id', id).maybeSingle(),
       db.from('batch_invoices').select('*').eq('batch_id', id).order('bill_no'),
       db.from('batch_trainers').select('*, trainers(code, full_name)').eq('batch_id', id).order('assigned_on', { ascending: false }),
     ])
@@ -39,7 +41,7 @@ export default function BatchDetail() {
     setBatch(b.data)
     setInvoices(i.data ?? [])
     if (b.data) setOnHold(Boolean(b.data.on_hold))
-    if (b.data) setForm(Object.fromEntries(['candidates', 'residential_candidates', ...DATES.map(([k]) => k)].map((k) => [k, b.data[k] ?? ''])))
+    if (b.data) setForm(Object.fromEntries(['candidates', 'residential_candidates', 'start_time', 'end_time', ...DATES.map(([k]) => k)].map((k) => [k, (k.endsWith('_time') ? (b.data[k] ?? '').slice(0, 5) : b.data[k] ?? '')])))
     setError(b.error?.message ?? null)
     setLoading(false)
   }, [id])
@@ -53,6 +55,7 @@ export default function BatchDetail() {
   if (loading) return <p className="muted">Loading...</p>
   if (!batch) return <div><p className="muted">Batch not found, or you do not have access to it.</p><Link to="/batches">Back to batches</Link></div>
 
+  const locked = batch.batch_stage === 'live' && batch.start_date <= today
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))
   async function changeTrainer(e) {
     e.preventDefault()
@@ -65,6 +68,7 @@ export default function BatchDetail() {
     setError(null); setSaved(false)
     const payload = {
       on_hold: onHold, candidates: Number(form.candidates), residential_candidates: Number(form.residential_candidates || 0),
+      start_time: form.start_time || null, end_time: form.end_time || null,
       ...Object.fromEntries(DATES.map(([k]) => [k, form[k] || null])),
     }
     const { error: err } = await db.from('batches').update(payload).eq('id', id)
@@ -82,13 +86,16 @@ export default function BatchDetail() {
         <h2>Batch details and milestone dates</h2>
         <p className="muted">Record each date as it happens. Each payment tranche tied to that event gets its due date (the date plus the days set in the project), and the AVP is flagged when it falls due. The batch status (Running, Completed, Assessed, Certified, Placed) follows from these dates; Hold is the only one set by hand. Billed and Payment received follow the billing steps.</p>
         <div className="grid2">
-          <label>Candidates<input type="number" min="1" disabled={!canEdit} value={form.candidates} onChange={set('candidates')} /></label>
-          <label>Residential candidates<input type="number" min="0" disabled={!canEdit || batch.projects?.stay_type === 'non_residential'} value={form.residential_candidates} onChange={set('residential_candidates')} /></label>
-          {DATES.map(([k, label]) => <label key={k}>{label}<DateInput disabled={!canEdit} value={form[k]} onChange={set(k)} /></label>)}
+          <label>Candidates (planned; set to the enrolled number when the batch is submitted)<input type="number" min="1" disabled={!canEdit || batch.batch_stage !== 'enrolment'} value={form.candidates} onChange={set('candidates')} /></label>
+          <label>Residential candidates (follows the residential ticks when the batch is submitted)<input type="number" min="0" disabled value={form.residential_candidates} /></label>
+          <label>Daily start time<input type="time" disabled={!canEdit || locked} value={form.start_time ?? ''} onChange={set('start_time')} /></label>
+          <label>Daily end time<input type="time" disabled={!canEdit || locked} value={form.end_time ?? ''} onChange={set('end_time')} /></label>
+          {DATES.map(([k, label]) => <label key={k}>{label}<DateInput disabled={!canEdit || (locked && ['start_date', 'end_date'].includes(k))} value={form[k]} onChange={set(k)} /></label>)}
         </div>
         <label className="check"><input type="checkbox" style={{ width: 'auto' }} disabled={!canEdit} checked={onHold} onChange={(e) => setOnHold(e.target.checked)} /> Batch on hold</label>
         {canEdit && <div className="actions"><button type="submit">Save</button>{saved && <span className="ok-text">Saved</span>}</div>}
       </form>
+      <EnrolmentCard batch={batch} onChanged={load} />
       <div className="card">
         <h2>Trainer</h2>
         {batch.trainers ? <p><Link to={`/trainers/${batch.trainers.id}`}>{batch.trainers.full_name}</Link> ({batch.trainers.code}){batch.trainers.mobile ? `, ${batch.trainers.mobile}` : ''}</p> : <p className="error-text">No trainer is on this batch. Choose a verified trainer below.</p>}

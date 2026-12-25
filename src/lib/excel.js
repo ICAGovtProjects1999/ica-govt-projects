@@ -36,7 +36,7 @@ export async function readTable(file) {
     let any = false
     headers.forEach((h, c) => {
       const v = cells[c]
-      if (h) obj[h] = typeof v === 'number' || typeof v === 'boolean' ? v : clean(v)
+      if (h) obj[h] = typeof v === 'number' || typeof v === 'boolean' || v instanceof Date ? v : clean(v)
       if (clean(v) !== '') any = true
     })
     if (any) out.push(obj)

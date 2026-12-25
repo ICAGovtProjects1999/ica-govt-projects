@@ -11,7 +11,7 @@ export default function BatchForm() {
   const [centres, setCentres] = useState([])
   const [roles, setRoles] = useState([])
   const [trainers, setTrainers] = useState([])
-  const [form, setForm] = useState({ project_id: '', tc_id: '', job_role_id: '', trainer_id: '', candidates: '', residential_candidates: '0', start_date: '', end_date: '' })
+  const [form, setForm] = useState({ project_id: '', tc_id: '', job_role_id: '', trainer_id: '', candidates: '', residential_candidates: '0', start_date: '', end_date: '', start_time: '', end_time: '' })
   const [error, setError] = useState(null)
   const [saving, setSaving] = useState(false)
 
@@ -49,7 +49,7 @@ export default function BatchForm() {
     const payload = {
       project_id: form.project_id, tc_id: form.tc_id, job_role_id: form.job_role_id, trainer_id: form.trainer_id, candidates: Number(form.candidates),
       residential_candidates: residentialOk ? (project.stay_type === 'residential' ? Number(form.candidates) : Number(form.residential_candidates || 0)) : 0,
-      start_date: form.start_date, end_date: form.end_date,
+      start_date: form.start_date, end_date: form.end_date, start_time: form.start_time, end_time: form.end_time,
     }
     const res = await db.from('batches').insert(payload).select('id').single()
     setSaving(false)
@@ -94,6 +94,8 @@ export default function BatchForm() {
         {residentialOk && project.stay_type === 'residential' && <p className="muted">Residential project: every candidate of the batch is residential.</p>}
         <label><span className="req">Batch start date</span><DateInput required value={form.start_date} onChange={set('start_date')} /></label>
         <label><span className="req">Batch end date</span><DateInput required value={form.end_date} onChange={set('end_date')} /></label>
+        <label><span className="req">Daily batch start time</span><input type="time" required value={form.start_time} onChange={set('start_time')} /></label>
+        <label><span className="req">Daily batch end time</span><input type="time" required value={form.end_time} onChange={set('end_time')} /></label>
       </div>
       {form.tc_id && centreTrainers.length === 0 && <p className="error-text">This centre has no verified trainer. A trainer registers with the centre code and the Centre Manager verifies the profile; only then can a batch be created.</p>}
       {form.tc_id && project?.stay_type !== 'non_residential' && !centre?.offers_residential && <p className="muted">This centre does not offer the residential facility, so no candidate can be residential here.</p>}

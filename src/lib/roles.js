@@ -29,7 +29,7 @@ export const MODULES = [
   { key: 'batches',      label: 'Batches',              path: '/batches',      phase: 2 },
   { key: 'trainers',     label: 'Trainers',             path: '/trainers',     phase: 3 },
   { key: 'myprofile',    label: 'My profile',           path: '/my-profile',   phase: 3 },
-  { key: 'trainees',     label: 'Trainees',             path: '/trainees',     phase: 3 },
+  { key: 'trainees',     label: 'Candidates',           path: '/candidates',   phase: 3 },
   { key: 'attendance',   label: 'Attendance',           path: '/attendance',   phase: 3 },
   { key: 'assessments',  label: 'Assessments',          path: '/assessments',  phase: 3 },
   { key: 'certificates', label: 'Certificates',         path: '/certificates', phase: 3 },
