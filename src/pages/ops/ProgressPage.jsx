@@ -48,7 +48,7 @@ export default function ProgressPage({ mode }) {
   if (!db) return <p className="notice">Connect Supabase to use this page.</p>
   if (!batch) return <p className="muted">Loading...</p>
   const canEdit = (batch.trainers?.user_id && batch.trainers.user_id === profile?.id) || roles.some((r) => ['TC_CM', 'TC_ADMIN_MIS', 'ZONE_COMMANDER'].includes(r))
-  const started = batch.batch_stage === 'live' && batch.start_date <= today
+  const started = batch.batch_stage === 'live' && batch.end_date < today
   const n = (f) => Object.values(prog).filter((r) => r[f]).length
 
   async function setOne(cid, patch) {
@@ -94,7 +94,7 @@ export default function ProgressPage({ mode }) {
       <p className="muted">{batch.training_centres?.name}, {batch.project_job_roles?.trades?.name}. Trainer: {batch.trainers?.full_name ?? 'not assigned'}.</p>
       {error && <p className="error">{error}</p>}
       {msg && <p className="ok-text"><strong>{msg}</strong></p>}
-      {!started && <p className="notice">This batch has not started yet, so nothing can be marked.</p>}
+      {!started && <p className="notice">This batch is not completed yet. Assessment and certification open after its end date ({formatDate(batch.end_date)}).</p>}
       <div className="card">
         <h2>Candidates ({n(m.field)} of {people.length} {m.col.toLowerCase()})</h2>
         <table>

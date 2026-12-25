@@ -5,8 +5,8 @@ import { db } from '../../lib/supabase'
 
 const TEXT = {
   attendance: { title: 'Attendance and daily photos', note: 'Running batches. The trainer marks the attendance and takes the entry, first half, second half and exit photos and one training video every day.', path: '/attendance' },
-  assessment: { title: 'Assessments', note: 'Running batches. The trainer marks the candidates who were assessed and uploads the assessment attendance sheet.', path: '/assessments' },
-  certification: { title: 'Certificates', note: 'Running batches. Mark the candidates who are certified and upload the result sheet.', path: '/certificates' },
+  assessment: { title: 'Assessments', note: 'Completed batches (end date passed). The trainer marks the candidates who were assessed and uploads the assessment attendance sheet.', path: '/assessments' },
+  certification: { title: 'Certificates', note: 'Completed batches (end date passed). Mark the candidates who are certified and upload the result sheet.', path: '/certificates' },
 }
 
 // List of started batches with their summary, for the three daily-work pages.
@@ -22,17 +22,18 @@ export default function BatchOpsList({ mode }) {
       db.from('batches').select('id, training_centres(name), trainers(full_name), project_job_roles(trades(name))'),
     ]).then(([s, b]) => {
       const info = Object.fromEntries((b.data ?? []).map((x) => [x.id, x]))
-      setRows((s.data ?? []).map((r) => ({ ...r, ...info[r.batch_id] })))
+      const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
+      setRows((s.data ?? []).filter((r) => mode === 'attendance' || r.end_date < today).map((r) => ({ ...r, ...info[r.batch_id] })))
       setError(s.error?.message ?? null); setLoading(false)
     })
-  }, [])
+  }, [mode])
   if (!db) return <p className="notice">Connect Supabase to use this page.</p>
   return (
     <div>
       <h1>{t.title}</h1>
       <p className="muted">{t.note}</p>
       {error && <p className="error">{error}</p>}
-      {loading ? <p className="muted">Loading...</p> : rows.length === 0 ? <p className="muted">No batch is running yet. A batch appears here after the Centre Manager approves it and its start date has come.</p> : (
+      {loading ? <p className="muted">Loading...</p> : rows.length === 0 ? <p className="muted">{mode === 'attendance' ? 'No batch is running yet. A batch appears here after the Centre Manager approves it and its start date has come.' : 'No batch is completed yet. A batch appears here after its end date has passed.'}</p> : (
         <table>
           <thead><tr><th>Batch</th><th>Centre</th><th>Job role</th><th>Trainer</th><th>Dates</th><th>Candidates</th>
             {mode === 'attendance' && <><th>Days marked</th><th>Present %</th><th>Photo days complete</th></>}
