@@ -5,6 +5,7 @@ import { INVOICE_STATUS, invoiceFlag } from '../../lib/billing'
 import { BATCH_STATUS_STYLE, batchStatus, billingStatus } from '../../lib/batches'
 import { formatDate, formatMoney } from '../../lib/format'
 import { db } from '../../lib/supabase'
+import RetainerCard from './RetainerCard'
 import DateInput from '../../components/DateInput'
 
 const DATES = [
@@ -29,7 +30,7 @@ export default function BatchDetail() {
 
   const load = useCallback(async () => {
     const [b, i, h] = await Promise.all([
-      db.from('batches').select('*, projects(code, name, stay_type), training_centres(name, location), project_job_roles(trades(name)), trainers(id, code, full_name, mobile)').eq('id', id).maybeSingle(),
+      db.from('batches').select('*, projects(code, name, stay_type, schemes(code)), training_centres(code, name, location), project_job_roles(trades(name)), trainers(id, code, full_name, mobile)').eq('id', id).maybeSingle(),
       db.from('batch_invoices').select('*').eq('batch_id', id).order('bill_no'),
       db.from('batch_trainers').select('*, trainers(code, full_name)').eq('batch_id', id).order('assigned_on', { ascending: false }),
     ])
@@ -108,6 +109,7 @@ export default function BatchDetail() {
           </table>
         )}
       </div>
+      {batch.projects?.schemes?.code === 'PMV' && <RetainerCard key={batch.trainer_id} batch={batch} />}
       {invoices.length > 0 && (
         <div className="card">
           <h2>Payment schedule of this batch</h2>

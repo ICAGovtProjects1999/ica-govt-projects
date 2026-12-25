@@ -5,6 +5,9 @@ import { formatDate, formatMoney } from '../../lib/format'
 import { payoutBases, pct } from '../../lib/payout'
 import { db } from '../../lib/supabase'
 import DateInput from '../../components/DateInput'
+import RentCard from './RentCard'
+
+const FINANCE_ROLES = ['TC_CM', 'TC_ADMIN_MIS', 'ZONE_COMMANDER', 'HO_ADMIN', 'ACCOUNTS', 'PAYMENT', 'AUDIT', 'MANAGEMENT']
 
 const DOC_TYPES = { rent_agreement: 'Rent agreement', electricity_bill: 'Electricity bill', centre_drawing: 'Centre drawing', other: 'Other' }
 
@@ -118,6 +121,7 @@ export default function CentreDetail() {
       <div className="row-between"><h1>{tc.name}</h1>{roles.includes('ZONE_COMMANDER') && <button type="button" className="secondary" onClick={() => navigate(`/centres/${id}/edit`)}>Edit centre</button>}</div>
       {error && <p className="error">{error}</p>}
       <div className="card"><dl className="facts">{facts.map(([k, v]) => <div key={k} style={{ display: 'contents' }}><dt>{k}</dt><dd>{v}</dd></div>)}</dl></div>
+      {roles.some((r) => FINANCE_ROLES.includes(r)) && <RentCard tc={tc} />}
       <div className="card">
         <h2>Projects and job roles</h2>
         {d.projects.length === 0 ? <p className="muted">Not mapped to a project yet.</p> : d.projects.map((p) => (
