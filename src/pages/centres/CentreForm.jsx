@@ -3,13 +3,16 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../../auth/context'
 import PayoutSplit from '../../components/PayoutSplit'
 import { formatMoney } from '../../lib/format'
+import { payoutBases, pct } from '../../lib/payout'
 import { db } from '../../lib/supabase'
 
 const CAP_KEYS = ['cap_boys_non_residential', 'cap_girls_non_residential', 'cap_boys_residential', 'cap_girls_residential']
-const EMPTY = { name: '', code: '', nsdc_tc_id: '', state_id: '', location: '', address: '', offers_residential: false, tools: '', infrastructure: '', washroom_boys: '', washroom_girls: '', is_active: true, cap_boys_non_residential: '', cap_girls_non_residential: '', cap_boys_residential: '', cap_girls_residential: '' }
+const EMPTY = { name: '', code: '', nsdc_tc_id: '', state_id: '', location: '', address: '', offers_residential: false, tools: '', infrastructure: '', washroom_boys: '', washroom_girls: '', is_active: true, payout_percent: '', residential_payout_percent: '', cap_boys_non_residential: '', cap_girls_non_residential: '', cap_boys_residential: '', cap_girls_residential: '' }
 
 // Create or edit a centre: the AVP of the zone picks the project(s) it works for and the job roles it runs.
 // The training partner (ICA entity) is the one set on the project, so it is not chosen here.
+const hasRes = (p) => Boolean(p?.stay_type) && p.stay_type !== 'non_residential'
+
 export default function CentreForm() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -17,11 +20,12 @@ export default function CentreForm() {
   const canEdit = roles.includes('ZONE_COMMANDER')
   const myZones = scopes.filter((x) => x.role_code === 'ZONE_COMMANDER' && x.scope_id).map((x) => x.scope_id)
   const [form, setForm] = useState(EMPTY)
-  const [lists, setLists] = useState({ tps: [], states: [], projects: [], projectStates: [], jobRoles: [], centres: [], tranches: [] })
+  const [lists, setLists] = useState({ tps: [], states: [], projects: [], projectStates: [], jobRoles: [], centres: [], tranches: [], rates: [] })
   const [pick, setPick] = useState({ projects: [], jobRoles: [] })
   const [saved, setSaved] = useState({ projects: [], jobRoles: [] })
+  // Amounts the AVP typed over the automatic ones (percent x base). Anything not here follows the percent.
   const [payouts, setPayouts] = useState({})
-  const [savedPayouts, setSavedPayouts] = useState({})
+  const [resPayouts, setResPayouts] = useState({})
   const [error, setError] = useState(null)
   const [saving, setSaving] = useState(false)
   const [loading, setLoading] = useState(Boolean(db))
@@ -30,30 +34,35 @@ export default function CentreForm() {
     if (!db) return undefined
     let cancelled = false
     ;(async () => {
-      const [t, s, p, ps, jr, c, ptr] = await Promise.all([
+      const [t, s, p, ps, jr, c, ptr, rr] = await Promise.all([
         db.from('training_partners').select('id, name').order('name'),
         db.from('states').select('id, name, code, zone_id').order('name'),
-        db.from('projects').select('id, code, name, status, resume_status, tp_id').order('code'),
+        db.from('projects').select('id, code, name, status, resume_status, tp_id, stay_type, hours_per_day').order('code'),
         db.from('project_states').select('project_id, state_id'),
-        db.from('project_job_roles').select('id, project_id, target, total_hours, cost_per_candidate, trades(name)'),
+        db.from('project_job_roles').select('id, project_id, target, total_hours, cost_per_candidate, theory_hours, practical_hours, ojt_hours, holiday_days, trades(name)'),
         db.from('training_centres').select('id, code'),
         db.from('project_tranches').select('project_id, seq, name, percent, component, milestone, offset_days').eq('component', 'training').order('seq'),
+        db.from('project_residential_rates').select('project_id, location, rate_per_day'),
       ])
-      let tc = null; let mp = []; let mr = []; const pay = {}
+      let tc = null; let mp = []; let mr = []; const pay = {}; const resPay = {}
       if (id) {
         const [a, b, d] = await Promise.all([
           db.from('training_centres').select('*').eq('id', id).maybeSingle(),
           db.from('tc_projects').select('project_id').eq('tc_id', id),
-          db.from('tc_job_roles').select('job_role_id, payout_per_candidate').eq('tc_id', id),
+          db.from('tc_job_roles').select('job_role_id, payout_per_candidate, payout_default, residential_payout_per_candidate, residential_payout_default').eq('tc_id', id),
         ])
         tc = a.data; mp = (b.data ?? []).map((x) => x.project_id); mr = (d.data ?? []).map((x) => x.job_role_id)
-        for (const x of d.data ?? []) pay[x.job_role_id] = String(x.payout_per_candidate ?? '')
+        for (const x of d.data ?? []) {
+          // an amount that differs from the automatic one was typed by the AVP, so it stays as typed
+          if (Number(x.payout_per_candidate) !== Number(x.payout_default)) pay[x.job_role_id] = String(x.payout_per_candidate)
+          if (x.residential_payout_per_candidate != null && Number(x.residential_payout_per_candidate) !== Number(x.residential_payout_default)) resPay[x.job_role_id] = String(x.residential_payout_per_candidate)
+        }
       }
       if (cancelled) return
       const running = (p.data ?? []).filter((x) => x.status === 'active' || (['revising', 'pending_approval'].includes(x.status) && x.resume_status === 'active'))
-      setLists({ tps: t.data ?? [], states: (s.data ?? []).filter((x) => myZones.length === 0 || myZones.includes(x.zone_id)), projects: running, projectStates: ps.data ?? [], jobRoles: jr.data ?? [], centres: c.data ?? [], tranches: ptr.data ?? [] })
+      setLists({ tps: t.data ?? [], states: (s.data ?? []).filter((x) => myZones.length === 0 || myZones.includes(x.zone_id)), projects: running, projectStates: ps.data ?? [], jobRoles: jr.data ?? [], centres: c.data ?? [], tranches: ptr.data ?? [], rates: rr.data ?? [] })
       if (tc) setForm(Object.fromEntries(Object.keys(EMPTY).map((k) => [k, tc[k] ?? EMPTY[k]])))
-      setPick({ projects: mp, jobRoles: mr }); setSaved({ projects: mp, jobRoles: mr }); setPayouts(pay); setSavedPayouts(pay)
+      setPick({ projects: mp, jobRoles: mr }); setSaved({ projects: mp, jobRoles: mr }); setPayouts(pay); setResPayouts(resPay)
       setLoading(false)
     })()
     return () => { cancelled = true }
@@ -66,6 +75,14 @@ export default function CentreForm() {
   const pickedProjects = lists.projects.filter((p) => pick.projects.includes(p.id))
   const entityId = pickedProjects[0]?.tp_id ?? ''
   const entityName = lists.tps.find((t) => t.id === entityId)?.name
+  // Automatic payout = the centre's % of the project's rate; the AVP can overwrite the amount.
+  const basesOf = (j) => payoutBases(j, lists.projects.find((p) => p.id === j.project_id), lists.rates, form.location, form.offers_residential)
+  const autoTraining = (j) => pct(basesOf(j).training, form.payout_percent)
+  const autoRes = (j) => { const b = basesOf(j).residential; return b == null ? null : pct(b, form.residential_payout_percent) }
+  const trainingAmount = (j) => (payouts[j.id] !== undefined ? payouts[j.id] : (autoTraining(j) > 0 ? String(autoTraining(j)) : ''))
+  const resAmount = (j) => (resPayouts[j.id] !== undefined ? resPayouts[j.id] : (autoRes(j) != null && autoRes(j) > 0 ? String(autoRes(j)) : ''))
+  const pickedRoles = lists.jobRoles.filter((j) => pick.jobRoles.includes(j.id))
+  const anyResidentialBase = pickedRoles.some((j) => basesOf(j).residential != null)
 
   if (!db) return <p className="notice">Connect Supabase to manage training centres.</p>
   if (loading) return <p className="muted">Loading...</p>
@@ -74,8 +91,6 @@ export default function CentreForm() {
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }))
   const toggle = (key, value) => (e) => {
     setPick((p) => ({ ...p, [key]: e.target.checked ? [...p[key], value] : p[key].filter((x) => x !== value) }))
-    // the payout comes automatically from the project's cost per candidate; the AVP can edit it
-    if (key === 'jobRoles' && e.target.checked && !payouts[value]) setPayouts((x) => ({ ...x, [value]: String(lists.jobRoles.find((j) => j.id === value)?.cost_per_candidate ?? '') }))
   }
   const pickProject = (pid) => (e) => setPick((p) => {
     if (e.target.checked) return { ...p, projects: [...p.projects, pid] }
@@ -91,12 +106,17 @@ export default function CentreForm() {
     if (!entityId) { setError('The chosen project has no training partner (ICA entity). Set it on the project first'); return }
     if (!(Number(form.washroom_boys) >= 1 && Number(form.washroom_girls) >= 1)) { setError('Washrooms for boys and for girls are mandatory: each must be at least 1'); return }
     if (pick.jobRoles.length === 0) { setError('Choose at least one job role the centre will run'); return }
-    if (pick.jobRoles.some((j) => !(Number(payouts[j]) > 0))) { setError('The payout per candidate must be more than zero for every job role the centre runs'); return }
+    const pctOk = (v) => Number(v) > 0 && Number(v) <= 100
+    if (!pctOk(form.payout_percent)) { setError('Enter the centre payout % (more than 0 and up to 100)'); return }
+    if (anyResidentialBase && !pctOk(form.residential_payout_percent)) { setError('Enter the residential payout % (more than 0 and up to 100)'); return }
+    if (pickedRoles.some((j) => !(Number(trainingAmount(j)) > 0))) { setError('The payout per candidate must be more than zero for every job role the centre runs'); return }
+    if (pickedRoles.some((j) => basesOf(j).residential != null && !(Number(resAmount(j)) >= 0))) { setError('Give the residential payout per candidate for every job role'); return }
     setSaving(true)
     const stateCode = (lists.states.find((s) => s.id === form.state_id)?.code ?? 'XX').toUpperCase()
     const payload = {
       name: form.name.trim(), nsdc_tc_id: form.nsdc_tc_id.trim() || null, tp_id: entityId, state_id: form.state_id,
       washroom_boys: Number(form.washroom_boys), washroom_girls: Number(form.washroom_girls), is_active: form.is_active,
+      payout_percent: Number(form.payout_percent), residential_payout_percent: anyResidentialBase ? Number(form.residential_payout_percent) : null,
       location: form.location.trim() || null, address: form.address.trim() || null, offers_residential: form.offers_residential,
       tools: form.tools.trim() || null, infrastructure: form.infrastructure.trim() || null,
       ...Object.fromEntries(CAP_KEYS.map((k) => [k, Number(form[k] || 0)])),
@@ -122,9 +142,12 @@ export default function CentreForm() {
     for (const j of dropRoles) { const { error: err } = await db.from('tc_job_roles').delete().eq('tc_id', tcId).eq('job_role_id', j); if (err) { setError(err.message); setSaving(false); return } }
     for (const p of dropProjects) { const { error: err } = await db.from('tc_projects').delete().eq('tc_id', tcId).eq('project_id', p); if (err) { setError(err.message); setSaving(false); return } }
     for (const p of pick.projects.filter((x) => !saved.projects.includes(x))) { const { error: err } = await db.from('tc_projects').insert({ tc_id: tcId, project_id: p }); if (err) { setError(err.message); setSaving(false); return } }
-    for (const j of pick.jobRoles.filter((x) => !saved.jobRoles.includes(x))) { const { error: err } = await db.from('tc_job_roles').insert({ tc_id: tcId, job_role_id: j, payout_per_candidate: Number(payouts[j]) }); if (err) { setError(err.message); setSaving(false); return } }
-    for (const j of pick.jobRoles.filter((x) => saved.jobRoles.includes(x) && Number(payouts[x]) !== Number(savedPayouts[x]))) {
-      const { error: err } = await db.from('tc_job_roles').update({ payout_per_candidate: Number(payouts[j]) }).eq('tc_id', tcId).eq('job_role_id', j)
+    const resFields = (j) => { const row = lists.jobRoles.find((x) => x.id === j); const r = row && basesOf(row).residential != null ? Number(resAmount(row)) : null; return r == null ? {} : { residential_payout_per_candidate: r, residential_payout_default: autoRes(row) } }
+    for (const j of pick.jobRoles.filter((x) => !saved.jobRoles.includes(x))) { const row = lists.jobRoles.find((x) => x.id === j); const { error: err } = await db.from('tc_job_roles').insert({ tc_id: tcId, job_role_id: j, payout_per_candidate: Number(trainingAmount(row)), ...resFields(j) }); if (err) { setError(err.message); setSaving(false); return } }
+    for (const j of pick.jobRoles.filter((x) => saved.jobRoles.includes(x))) {
+      const row = lists.jobRoles.find((x) => x.id === j)
+      const patch = { payout_per_candidate: Number(trainingAmount(row)), ...resFields(j) }
+      const { error: err } = await db.from('tc_job_roles').update(patch).eq('tc_id', tcId).eq('job_role_id', j)
       if (err) { setError(err.message); setSaving(false); return }
     }
     setSaving(false)
@@ -166,6 +189,19 @@ export default function CentreForm() {
       <label>Tools and equipment<textarea rows={2} value={form.tools} onChange={set('tools')} /></label>
       <label>Basic infrastructure (classrooms, hostel, washrooms, power, internet)<textarea rows={2} value={form.infrastructure} onChange={set('infrastructure')} /></label>
 
+      <h2>Centre payout</h2>
+      <p className="muted">The payout to this centre is a percentage of the project's rate. The amount for each job role is worked out from the percentage below and can be changed in the job role list further down. A later revision of the rate from a cut-off date is added on the centre page.</p>
+      <div className="grid2">
+        <label><span className="req">Training payout (% of the project's cost per candidate)</span>
+          <input type="number" min="0.01" max="100" step="any" required value={form.payout_percent} onChange={set('payout_percent')} placeholder="e.g. 80" />
+        </label>
+        {form.offers_residential && (
+          <label>Residential payout (% of the residential cost per candidate)
+            <input type="number" min="0.01" max="100" step="any" value={form.residential_payout_percent} onChange={set('residential_payout_percent')} placeholder="e.g. 70" />
+          </label>
+        )}
+      </div>
+
       <h2>Projects and job roles</h2>
       {!form.state_id ? <p className="muted">Choose the state first. The projects running there will be listed.</p> : stateProjects.length === 0 ? <p className="muted">No approved project runs in this state yet.</p> : (
         stateProjects.map((p) => (
@@ -173,20 +209,38 @@ export default function CentreForm() {
             <label className="check"><input type="checkbox" style={{ width: 'auto' }} disabled={!pick.projects.includes(p.id) && Boolean(entityId) && p.tp_id !== entityId} checked={pick.projects.includes(p.id)} onChange={pickProject(p.id)} /> <strong>{p.code}</strong> - {p.name} <span className="muted">({lists.tps.find((t) => t.id === p.tp_id)?.name ?? 'no ICA entity set'})</span></label>
             {pick.projects.includes(p.id) && (
               <div>
-                <p className="muted">Choose the job roles of this project that the centre will run and fix the payout per candidate for each. The payout is linked to the project's payment tranches. You can add more later.</p>
+                <p className="muted">Choose the job roles of this project that the centre will run. The payout per candidate is worked out from the % above and is linked to the project's payment tranches. You can add more later.</p>
                 {lists.jobRoles.filter((j) => j.project_id === p.id).map((j) => (
                   <div key={j.id}>
                     <label className="check"><input type="checkbox" style={{ width: 'auto' }} checked={pick.jobRoles.includes(j.id)} onChange={toggle('jobRoles', j.id)} /> {j.trades?.name} <span className="muted">(project target {j.target}, {j.total_hours} hours)</span></label>
-                    {pick.jobRoles.includes(j.id) && (
-                      <div style={{ marginLeft: 28 }}>
-                        <label className="inline"><span className="req">Payout to the centre per candidate (Rs)</span>
-                          <input type="number" min="1" step="any" style={{ maxWidth: 160 }} value={payouts[j.id] ?? ''} onChange={(e) => setPayouts((x) => ({ ...x, [j.id]: e.target.value }))} />
-                        </label>
-                        <span className="muted"> Automatic from the project: {formatMoney(j.cost_per_candidate)}. Edit it only if this centre's payout differs.{' '}
-                          {Number(payouts[j.id]) !== Number(j.cost_per_candidate) && <button type="button" className="link" onClick={() => setPayouts((x) => ({ ...x, [j.id]: String(j.cost_per_candidate) }))}>Reset to automatic</button>}</span>
-                        <PayoutSplit tranches={lists.tranches.filter((t) => t.project_id === p.id)} amount={payouts[j.id]} />
-                      </div>
-                    )}
+                    {pick.jobRoles.includes(j.id) && (() => {
+                      const b = basesOf(j)
+                      const typed = payouts[j.id] !== undefined && Number(payouts[j.id]) !== autoTraining(j)
+                      const resTyped = resPayouts[j.id] !== undefined && Number(resPayouts[j.id]) !== Number(autoRes(j))
+                      return (
+                        <div style={{ marginLeft: 28 }}>
+                          <label className="inline"><span className="req">Training payout per candidate (Rs)</span>
+                            <input type="number" min="1" step="any" style={{ maxWidth: 160 }} value={trainingAmount(j)} onChange={(e) => setPayouts((x) => ({ ...x, [j.id]: e.target.value }))} />
+                          </label>
+                          <span className="muted"> {form.payout_percent || '__'}% of {formatMoney(b.training)} = {autoTraining(j) > 0 ? formatMoney(autoTraining(j)) : '-'}. Change the amount only if this centre differs.{' '}
+                            {typed && <button type="button" className="link" onClick={() => setPayouts((x) => { const n = { ...x }; delete n[j.id]; return n })}>Back to automatic</button>}</span>
+                          <PayoutSplit tranches={lists.tranches.filter((t) => t.project_id === p.id)} amount={trainingAmount(j)} />
+                          {form.offers_residential && hasRes(p) && (
+                            b.residential == null
+                              ? <p className="error-text">The project has no residential rate for "{form.location || 'this city'}". Add the city above exactly as in the project's rate list, or add the rate to the project.</p>
+                              : (
+                                <div>
+                                  <label className="inline">Residential payout per candidate (Rs)
+                                    <input type="number" min="0" step="any" style={{ maxWidth: 160 }} value={resAmount(j)} onChange={(e) => setResPayouts((x) => ({ ...x, [j.id]: e.target.value }))} />
+                                  </label>
+                                  <span className="muted"> {form.residential_payout_percent || '__'}% of {formatMoney(b.residential)} (residential cost at {b.rate.location}) = {autoRes(j) > 0 ? formatMoney(autoRes(j)) : '-'}.{' '}
+                                    {resTyped && <button type="button" className="link" onClick={() => setResPayouts((x) => { const n = { ...x }; delete n[j.id]; return n })}>Back to automatic</button>}</span>
+                                </div>
+                              )
+                          )}
+                        </div>
+                      )
+                    })()}
                   </div>
                 ))}
               </div>
