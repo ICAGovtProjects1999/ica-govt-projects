@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../auth/context'
 import { missingDocs } from '../../lib/candidates'
 import { formatDate } from '../../lib/format'
@@ -10,6 +10,7 @@ const MANAGE = ['TC_CM', 'TC_ADMIN_MIS', 'ZONE_COMMANDER']
 export default function CandidateList() {
   const { roles } = useAuth()
   const navigate = useNavigate()
+  const flash = useLocation().state?.flash
   const [rows, setRows] = useState([])
   const [centres, setCentres] = useState([])
   const [tc, setTc] = useState('')
@@ -45,6 +46,7 @@ export default function CandidateList() {
         <input placeholder="Search name, Aadhaar, mobile or code" value={q} onChange={(e) => setQ(e.target.value)} style={{ minWidth: 280 }} />
         <span className="muted">{shown.length} candidates</span>
       </div>
+      {flash && <p className="ok-text"><strong>{flash}</strong></p>}
       {error && <p className="error">{error}</p>}
       {loading ? <p className="muted">Loading...</p> : shown.length === 0 ? <p className="muted">No candidates found.</p> : (
         <table>

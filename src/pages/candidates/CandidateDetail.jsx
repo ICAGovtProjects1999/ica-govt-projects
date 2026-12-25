@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../../auth/context'
 import DateInput from '../../components/DateInput'
 import { BLANK, CASTES, DOC_LABEL, GENDERS, MANDATORY_DOCS, cleanCandidate, friendlyCandidateError, missingDocs, validateCandidate } from '../../lib/candidates'
@@ -16,6 +16,7 @@ export default function CandidateDetail() {
   const { id } = useParams()
   const isNew = !id
   const navigate = useNavigate()
+  const flash = useLocation().state?.flash
   const { roles } = useAuth()
   const canManage = roles.some((r) => MANAGE.includes(r))
   const [form, setForm] = useState({ ...BLANK, tc_id: '' })
@@ -65,11 +66,11 @@ export default function CandidateDetail() {
     if (isNew) {
       const res = await db.from('candidates').insert({ ...row, tc_id: form.tc_id, source: 'manual' }).select('id').single()
       setBusy(false)
-      if (res.error) setError(friendlyCandidateError(res.error.message)); else navigate(`/candidates/${res.data.id}`)
+      if (res.error) setError(friendlyCandidateError(res.error.message)); else navigate(`/candidates/${res.data.id}`, { state: { flash: 'Candidate saved successfully. Now upload the photo, Aadhaar card and highest qualification marksheet below.' } })
     } else {
       const res = await db.from('candidates').update(row).eq('id', id)
       setBusy(false)
-      if (res.error) setError(friendlyCandidateError(res.error.message)); else { setMsg('Saved'); setTick((x) => x + 1) }
+      if (res.error) setError(friendlyCandidateError(res.error.message)); else { setMsg('Saved successfully'); setTick((x) => x + 1) }
     }
   }
   async function upload(type, file, name = null) {
@@ -118,6 +119,7 @@ export default function CandidateDetail() {
       <p><Link to="/candidates">Candidates</Link> / {isNew ? 'New' : cand.code}</p>
       <h1>{isNew ? 'Add candidate' : cand.full_name}</h1>
       {!isNew && <p className="muted">{cand.code} | {cand.training_centres?.name} | added {formatDate(cand.created_at)} ({cand.source === 'excel' ? 'Excel upload' : 'manual entry'})</p>}
+      {flash && !error && <p className="ok-text"><strong>{flash}</strong></p>}
       {error && <p className="error">{error}</p>}
       <form onSubmit={save} className="card">
         <h2>Candidate details</h2>
@@ -126,7 +128,7 @@ export default function CandidateDetail() {
           {field('Candidate name', 'full_name', { req: true })}
           {field('Father name', 'father_name')}
           <label>Gender<span className="req" /><select value={form.gender} onChange={set('gender')} disabled={dis}><option value="">Select</option>{GENDERS.map((g) => <option key={g}>{g}</option>)}</select></label>
-          <label>Date of birth<span className="req" /><DateInput value={form.dob} onChange={set('dob')} disabled={dis} /></label>
+          <label>Date of birth (at least 17 years 6 months old)<span className="req" /><DateInput value={form.dob} onChange={set('dob')} disabled={dis} /></label>
           <label>Caste category<span className="req" /><select value={form.caste_category} onChange={set('caste_category')} disabled={dis}><option value="">Select</option>{CASTES.map((g) => <option key={g}>{g}</option>)}</select></label>
           <label className="inline"><input type="checkbox" checked={Boolean(form.minority)} onChange={set('minority')} disabled={dis} /> Minority</label>
           <label className="inline"><input type="checkbox" checked={Boolean(form.pwd)} onChange={set('pwd')} disabled={dis} /> Person with disability (PWD)</label>

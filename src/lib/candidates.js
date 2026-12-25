@@ -20,6 +20,16 @@ export function missingDocs(docs) {
 }
 
 const filled = (v) => String(v ?? '').trim() !== ''
+// Latest date of birth allowed today: the candidate must be at least 17 years 6 months old.
+export const minAgeCutoff = () => {
+  const d = new Date()
+  d.setHours(12, 0, 0, 0)
+  const day = d.getDate()
+  d.setDate(1); d.setMonth(d.getMonth() - 210)
+  d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()))
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+export const AGE_MESSAGE = 'The candidate must be at least 17 years 6 months old'
 const isoOk = (iso) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return false
   const d = new Date(`${iso}T00:00:00Z`)
@@ -31,6 +41,7 @@ export function validateCandidate(c) {
   const need = [['full_name', 'candidate name'], ['gender', 'gender'], ['dob', 'date of birth'], ['caste_category', 'caste category'], ['highest_qualification', 'highest qualification'], ['aadhaar_no', 'Aadhaar number'], ['state', 'state'], ['district', 'district'], ['address', 'address'], ['mobile', 'mobile number']]
   for (const [k, l] of need) if (!filled(c[k])) return `Enter the ${l}`
   if (!isoOk(c.dob)) return 'Date of birth is not a valid date'
+  if (c.dob > minAgeCutoff()) return `${AGE_MESSAGE} (born on or before ${minAgeCutoff().split('-').reverse().join('/')})`
   if (!/^[0-9]{12}$/.test(String(c.aadhaar_no).replace(/\s+/g, ''))) return 'Aadhaar number must be 12 digits'
   if (!/^[0-9]{10}$/.test(String(c.mobile).trim())) return 'Mobile number must be 10 digits'
   if (filled(c.email) && !/^\S+@\S+\.\S+$/.test(String(c.email).trim())) return 'Email looks wrong'
@@ -102,7 +113,8 @@ export function parseCandidateRows(rows, existingAadhaar = new Set()) {
     if (!c.gender) bad('Gender must be Male, Female or Other')
     c.dob = toIsoDate(pick(r, 'dob'))
     if (!c.dob || !isoOk(c.dob)) bad('DOB is empty or not a valid date (use DD/MM/YYYY)')
-    else if (c.dob > new Date().toISOString().slice(0, 10) || c.dob < '1920-01-01') bad('DOB looks wrong')
+    else if (c.dob < '1920-01-01') bad('DOB looks wrong')
+    else if (c.dob > minAgeCutoff()) bad(`${AGE_MESSAGE} (DOB ${c.dob.split('-').reverse().join('/')} is too recent)`)
     const cs = norm(pick(r, 'caste'))
     c.caste_category = ['general', 'gen', 'ur', 'unreserved'].includes(cs) ? 'General' : cs === 'obc' ? 'OBC' : cs === 'sc' ? 'SC' : cs === 'st' ? 'ST' : ['other', 'ews'].includes(cs) ? 'Other' : ''
     if (!c.caste_category) bad('Cast Category must be General, OBC, SC, ST or Other')
@@ -126,6 +138,7 @@ export function parseCandidateRows(rows, existingAadhaar = new Set()) {
     c.district = (st && districtsOf(st).find((x) => norm(x) === norm(dist))) || dist
     if (c.email && !/^\S+@\S+\.\S+$/.test(c.email)) bad('Email ID looks wrong')
     c.residential_opted = false
+    c.father_name = c.father_name || null; c.religion = c.religion || null; c.email = c.email || null
     out.push(c)
   })
   if (out.length === 0 && errors.length === 0) errors.push('The file has no candidate rows')

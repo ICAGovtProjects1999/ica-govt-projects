@@ -43,7 +43,7 @@ export default function CandidateUpload() {
     const { error: err } = await db.from('candidates').insert(rows)
     setBusy(false)
     if (err) setError(`Nothing was uploaded. ${friendlyCandidateError(err.message)}${/duplicate|unique/i.test(err.message) ? ' (an Aadhaar number in the file may be registered at another centre)' : ''}`)
-    else navigate('/candidates')
+    else navigate('/candidates', { state: { flash: `${rows.length} candidate${rows.length === 1 ? '' : 's'} uploaded and saved successfully` } })
   }
 
   if (!db) return <p className="notice">Connect Supabase to upload candidates.</p>
@@ -52,7 +52,7 @@ export default function CandidateUpload() {
       <p><Link to="/candidates">Candidates</Link> / Upload Excel</p>
       <h1>Upload candidates from Excel</h1>
       <div className="card">
-        <p className="muted">Use the candidate sheet format. These columns must be filled for every candidate: Candidate Name, Gender, DOB, Cast Category, Highest Qualification, Aadhar No, State, District, Address and Candidate Mobile No. If any row has a problem the whole file is rejected and nothing is uploaded; fix the sheet and upload it again. Documents are added afterwards on each candidate.</p>
+        <p className="muted">Use the candidate sheet format. These columns must be filled for every candidate: Candidate Name, Gender, DOB, Cast Category, Highest Qualification, Aadhar No, State, District, Address and Candidate Mobile No. The candidate must be at least 17 years 6 months old on the day of upload. If any row has a problem the whole file is rejected and nothing is uploaded; fix the sheet and upload it again. Documents are added afterwards on each candidate.</p>
         <p><button type="button" className="secondary" onClick={() => downloadTemplate('Candidate_Details.xlsx', TEMPLATE_HEADERS, [TEMPLATE_MARKER], { title: 'States', values: STATES })}>Download the Excel format</button></p>
         <div className="grid2">
           <label>Training centre<span className="req" /><select value={tc} onChange={(e) => setTc(e.target.value)}><option value="">Select</option>{centres.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.code})</option>)}</select></label>
