@@ -4,6 +4,7 @@ import { useAuth } from '../../auth/context'
 import { formatDate, formatMoney } from '../../lib/format'
 import { payoutBases, pct } from '../../lib/payout'
 import { db } from '../../lib/supabase'
+import DateInput from '../../components/DateInput'
 
 const DOC_TYPES = { rent_agreement: 'Rent agreement', electricity_bill: 'Electricity bill', centre_drawing: 'Centre drawing', other: 'Other' }
 
@@ -191,7 +192,7 @@ export default function CentreDetail() {
           <form onSubmit={saveRevision} className="card">
             <strong>Add a revision</strong>
             <div className="grid2">
-              <label><span className="req">Applies from (batch start date)</span><input type="date" required value={rev.date} onChange={(e) => setRev({ ...rev, date: e.target.value })} /></label>
+              <label><span className="req">Applies from (batch start date)</span><DateInput required value={rev.date} onChange={(e) => setRev({ ...rev, date: e.target.value })} /></label>
               <label><span className="req">Revised training payout %</span><input type="number" min="0.01" max="100" step="any" required value={rev.training} onChange={(e) => setRev({ ...rev, training: e.target.value, typed: {} })} /></label>
               {d.roles.some((r) => bases(r).residential != null) && <label>Revised residential payout %<input type="number" min="0.01" max="100" step="any" value={rev.residential} onChange={(e) => setRev({ ...rev, residential: e.target.value, typedRes: {} })} /></label>}
               <label>Note (optional)<input value={rev.note} onChange={(e) => setRev({ ...rev, note: e.target.value })} placeholder="e.g. revised by government order dated ..." /></label>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useAuth } from '../auth/context'
 import { db } from '../lib/supabase'
+import BanksPanel from './BanksPanel'
 
 const LISTS = [
   { key: 'states', label: 'States', table: 'states', noun: 'state', query: () => db.from('states').select('id, code, name, is_pilot, zone_id, zones(name)').order('name') },
@@ -35,10 +36,10 @@ export default function MasterData() {
   const [editId, setEditId] = useState(null)
   const [draft, setDraft] = useState({})
 
-  const list = LISTS.find((l) => l.key === active)
+  const list = LISTS.find((l) => l.key === active) ?? LISTS[0]
 
   useEffect(() => {
-    if (!db) return undefined
+    if (!db || active === 'banks') return undefined
     let cancelled = false
     list.query().then(({ data, error: err }) => {
       if (cancelled) return
@@ -130,7 +131,9 @@ export default function MasterData() {
             {l.label}
           </button>
         ))}
+        <button type="button" className={active === 'banks' ? 'tab active' : 'tab'} onClick={() => { setFormError(null); setEditId(null); setActive('banks') }}>Banks</button>
       </div>
+      {active === 'banks' ? <BanksPanel /> : (<>
       {error && <p className="error">{error}</p>}
       {isAdmin && (
         <form onSubmit={add} className="card">
@@ -258,6 +261,7 @@ export default function MasterData() {
         </table>
       )}
       {!loading && rows.length === 0 && !error && <p className="muted">Nothing here yet.</p>}
+      </>)}
     </div>
   )
 }

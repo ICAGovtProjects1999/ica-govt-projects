@@ -4,6 +4,7 @@ import { useAuth } from '../../auth/context'
 import { formatDate, formatMoney } from '../../lib/format'
 import { db } from '../../lib/supabase'
 import { DOC_TYPES, DOC_TYPE_FOR_KIND, INSTRUMENTS, NAMED_DOC_TYPES, REQUEST_KIND, REQUEST_STATUS, TENDER_STATUS, deadlineFlag, tenderPermissions } from '../../lib/tenders'
+import DateInput from '../../components/DateInput'
 
 const BUCKET = 'tender-docs'
 
@@ -113,7 +114,7 @@ function RequestForm({ tender, existing, onDone }) {
                   <label>DD / BG payable to<input placeholder="Name on the demand draft or guarantee" value={r.payee_name} onChange={edit(k, 'payee_name')} /></label>
                   <label>Department name<input value={r.payee_department} onChange={edit(k, 'payee_department')} /></label>
                   <label>Link for online payment<input type="url" placeholder="https://" value={r.payment_link} onChange={edit(k, 'payment_link')} /></label>
-                  <label>Needed by<input type="date" value={r.needed_by} onChange={edit(k, 'needed_by')} /></label>
+                  <label>Needed by<DateInput value={r.needed_by} onChange={edit(k, 'needed_by')} /></label>
                 </div>
                 <label>Note for Accounts<textarea rows={2} value={r.note} onChange={edit(k, 'note')} /></label>
               </>
@@ -211,7 +212,7 @@ function PaymentRow({ request, canEnter, canPay, onChange }) {
         )}
         {request.status === 'entered' && canPay && (
           <form onSubmit={markPaid}>
-            <label>Date paid<input type="date" required value={paidOn} onChange={(e) => setPaidOn(e.target.value)} /></label>
+            <label>Date paid<DateInput required value={paidOn} onChange={(e) => setPaidOn(e.target.value)} /></label>
             <label>UTR / DD / BG number<input required value={ref} onChange={(e) => setRef(e.target.value)} /></label>
             <label>Proof of payment<input type="file" required onChange={(e) => setFile(e.target.files[0] ?? null)} /></label>
             <label>Note<input value={payNote} onChange={(e) => setPayNote(e.target.value)} /></label>

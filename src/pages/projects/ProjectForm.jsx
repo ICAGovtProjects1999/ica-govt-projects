@@ -6,6 +6,7 @@ import { formatMoney } from '../../lib/format'
 import { MILESTONES, SPLITS, STAY_TYPES, costPerCandidate, hasResidential, missingItems, payableHours, roleValue, round2, totalHours, trainingDays } from '../../lib/projects'
 import { db } from '../../lib/supabase'
 import BillingPreview from './BillingPreview'
+import DateInput from '../../components/DateInput'
 
 const EMPTY = {
   tender_id: '', name: '', scheme_id: '', department: '', master_target: '', project_value: '', work_order_no: '', work_order_date: '',
@@ -289,7 +290,7 @@ export default function ProjectForm() {
   const field = (key, label, props = {}, required = false) => (
     <label>
       <span className={required ? 'req' : undefined}>{label}</span>
-      <input value={form[key]} onChange={set(key)} required={required} {...props} />
+      props.type === 'date' ? <DateInput value={form[key]} onChange={set(key)} required={required} /> : <input value={form[key]} onChange={set(key)} required={required} {...props} />
     </label>
   )
   const afterApproval = id && status !== 'draft'

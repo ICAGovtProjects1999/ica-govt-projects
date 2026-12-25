@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '../../auth/context'
+import DateInput from '../../components/DateInput'
 import { formatDate } from '../../lib/format'
+import { STATES, districtsOf } from '../../lib/india'
 import { db } from '../../lib/supabase'
 import { BLANK_QUAL, DOC_LABEL, MANDATORY_DOCS, QUAL_LEVELS, STATUS_LABEL, cleanTrainer, friendlyTrainerError, trainerMissing, validateTrainer } from '../../lib/trainers'
 
@@ -28,10 +30,21 @@ export default function TrainerProfile({ self = false }) {
   const [extra, setExtra] = useState({ type: 'qualification', name: '', file: null })
   const [tick, setTick] = useState(0)
   const [today] = useState(() => new Date().toISOString().slice(0, 10))
+  const [banks, setBanks] = useState([])
+  const [otherDistrict, setOtherDistrict] = useState({ addr: false, perm: false })
   const [transfers, setTransfers] = useState([])
   const [myBatches, setMyBatches] = useState([])
   const [mv, setMv] = useState({ code: '', centre: null, reason: '', note: '' })
   const reload = useCallback(() => setTick((x) => x + 1), [])
+  // After a file upload only the document list is refreshed, so details typed but not yet saved stay in the boxes.
+  const refreshDocs = useCallback(async (trainerId) => {
+    const { data } = await db.from('trainer_documents').select('*').eq('trainer_id', trainerId).order('uploaded_at')
+    setDocs(data ?? [])
+  }, [])
+
+  useEffect(() => {
+    if (db) db.from('banks').select('name').order('name').then(({ data }) => setBanks((data ?? []).map((b) => b.name)))
+  }, [])
 
   useEffect(() => {
     if (!db || !profile) return undefined
@@ -85,9 +98,40 @@ export default function TrainerProfile({ self = false }) {
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value })
   const field = (label, k, props = {}) => (
     <label>{label}{props.required ? <span className="req" /> : null}
-      <input value={form[k] ?? ''} onChange={set(k)} disabled={dis} {...props} required={false} />
+      {props.type === 'date'
+        ? <DateInput value={form[k] ?? ''} onChange={set(k)} disabled={dis} />
+        : <input value={form[k] ?? ''} onChange={set(k)} disabled={dis} {...props} required={false} />}
     </label>
   )
+  // State and district dropdowns for the whole of India; choosing another state clears the district.
+  const place = (prefix, label) => {
+    const st = form[`${prefix}_state`] ?? ''
+    const di = form[`${prefix}_district`] ?? ''
+    const list = districtsOf(st)
+    const other = otherDistrict[prefix] || (di && !list.includes(di))
+    return (
+      <>
+        <label>State{label}<span className="req" />
+          <select value={st} disabled={dis} onChange={(e) => { setForm({ ...form, [`${prefix}_state`]: e.target.value, [`${prefix}_district`]: '' }); setOtherDistrict({ ...otherDistrict, [prefix]: false }) }}>
+            <option value="">Select state</option>
+            {STATES.map((x) => <option key={x} value={x}>{x}</option>)}
+            {st && !STATES.includes(st) && <option value={st}>{st}</option>}
+          </select>
+        </label>
+        <label>District<span className="req" />
+          <select value={other ? '__other' : di} disabled={dis || !st} onChange={(e) => {
+            if (e.target.value === '__other') { setOtherDistrict({ ...otherDistrict, [prefix]: true }); setForm({ ...form, [`${prefix}_district`]: '' }) }
+            else { setOtherDistrict({ ...otherDistrict, [prefix]: false }); setForm({ ...form, [`${prefix}_district`]: e.target.value }) }
+          }}>
+            <option value="">{st ? 'Select district' : 'Choose the state first'}</option>
+            {list.map((x) => <option key={x} value={x}>{x}</option>)}
+            <option value="__other">Other (not in the list)</option>
+          </select>
+          {other && <input style={{ marginTop: 6 }} placeholder="Type the district" value={di} disabled={dis} onChange={set(`${prefix}_district`)} />}
+        </label>
+      </>
+    )
+  }
   const setQual = (i, k) => (e) => setQuals(quals.map((x, n) => (n === i ? { ...x, [k]: e.target.value } : x)))
 
   async function save({ quiet = false } = {}) {
@@ -126,7 +170,7 @@ export default function TrainerProfile({ self = false }) {
       : await db.from('trainer_documents').insert({ trainer_id: t.id, doc_type: type, doc_name: name, file_name: file.name, storage_path: path })
     if (res.error) { await db.storage.from('trainer-docs').remove([path]); setBusy(false); setError(res.error.message); return }
     if (existing) await db.storage.from('trainer-docs').remove([existing.storage_path])
-    setBusy(false); reload()
+    setBusy(false); refreshDocs(t.id)
   }
   async function openDoc(d) {
     const { data, error: err } = await db.storage.from('trainer-docs').createSignedUrl(d.storage_path, 60)
@@ -136,7 +180,7 @@ export default function TrainerProfile({ self = false }) {
     const { error: err } = await db.from('trainer_documents').delete().eq('id', d.id)
     if (err) { setError(err.message); return }
     await db.storage.from('trainer-docs').remove([d.storage_path])
-    reload()
+    refreshDocs(t.id)
   }
   async function move(status, extraFields = {}) {
     setError(null); setMsg(null)
@@ -237,8 +281,7 @@ export default function TrainerProfile({ self = false }) {
         <div className="grid2">
           {field('Address (house, street, area)', 'addr_line', { required: true })}
           {field('City / town / village', 'addr_city', { required: true })}
-          {field('District', 'addr_district', { required: true })}
-          {field('State', 'addr_state', { required: true })}
+          {place('addr', '')}
           {field('Pincode', 'addr_pincode', { required: true, inputMode: 'numeric', maxLength: 6 })}
         </div>
         <label className="inline"><input type="checkbox" checked={Boolean(form.perm_same)} onChange={set('perm_same')} disabled={dis} /> Permanent address is the same as the current address</label>
@@ -248,8 +291,7 @@ export default function TrainerProfile({ self = false }) {
             <div className="grid2">
               {field('Address (house, street, area)', 'perm_line', { required: true })}
               {field('City / town / village', 'perm_city', { required: true })}
-              {field('District', 'perm_district', { required: true })}
-              {field('State', 'perm_state', { required: true })}
+              {place('perm', '')}
               {field('Pincode', 'perm_pincode', { required: true, inputMode: 'numeric', maxLength: 6 })}
             </div>
           </>
@@ -260,10 +302,11 @@ export default function TrainerProfile({ self = false }) {
         <h2>Identity and certification</h2>
         <div className="grid2">
           {field('Aadhaar number (12 digits)', 'aadhaar_no', { required: true, inputMode: 'numeric', maxLength: 14 })}
-          {field('PAN (optional)', 'pan_no', { maxLength: 10, style: { textTransform: 'uppercase' } })}
+          {field('PAN', 'pan_no', { required: true, maxLength: 10, style: { textTransform: 'uppercase' } })}
           {field('TR ID', 'tr_id', { required: true })}
           {field('TOT certificate number', 'tot_certificate_no', { required: true })}
           {field('TOT certificate date', 'tot_certificate_date', { type: 'date' })}
+          {field('TOT certificate expiry date', 'tot_expiry_date', { type: 'date' })}
         </div>
         <p className="muted">The Aadhaar card and the TOT certificate must also be uploaded under Documents below. The TR ID is a number only; no document is needed for it.</p>
       </div>
@@ -272,12 +315,18 @@ export default function TrainerProfile({ self = false }) {
         <h2>Bank details</h2>
         <div className="grid2">
           {field('Account holder name', 'bank_holder', { required: true })}
-          {field('Bank name', 'bank_name', { required: true })}
+          <label>Bank name<span className="req" />
+            <select value={form.bank_name ?? ''} onChange={set('bank_name')} disabled={dis}>
+              <option value="">Select bank</option>
+              {banks.map((x) => <option key={x} value={x}>{x}</option>)}
+              {form.bank_name && !banks.includes(form.bank_name) && <option value={form.bank_name}>{form.bank_name}</option>}
+            </select>
+          </label>
           {field('Account number', 'bank_account_no', { required: true, inputMode: 'numeric' })}
           {field('IFSC code', 'bank_ifsc', { required: true, maxLength: 11, style: { textTransform: 'uppercase' } })}
           {field('Branch', 'bank_branch')}
         </div>
-        <p className="muted">Upload the passbook front page or a cancelled cheque under Documents below.</p>
+        <p className="muted">Bank not in the list? Ask the AVP of your zone to add it. Upload the passbook front page or a cancelled cheque under Documents below.</p>
       </div>
 
       <div className="card">
@@ -304,7 +353,8 @@ export default function TrainerProfile({ self = false }) {
         {canEdit && <p><button type="button" className="secondary" onClick={() => setQuals([...quals, { ...BLANK_QUAL }])}>Add another qualification</button></p>}
       </div>
 
-      {canEdit && <div className="actions"><button type="button" disabled={busy} onClick={() => save()}>{busy ? 'Saving...' : 'Save details'}</button></div>}
+      {error && <p className="error">{error}</p>}
+      {canEdit && <div className="actions"><button type="button" disabled={busy} onClick={() => save()}>{busy ? 'Saving...' : 'Save details'}</button>{msg && <span className="ok-text">{msg}</span>}</div>}
 
       <div className="card">
         <h2>Documents</h2>
@@ -393,6 +443,7 @@ export default function TrainerProfile({ self = false }) {
       {canEdit && ['draft', 'returned'].includes(t.status) && (
         <div className="card">
           <h2>Submit for verification</h2>
+          {error && <p className="error">{error}</p>}
           {missing.length > 0 ? (
             <>
               <p>Still needed before you can submit (save your details first so the list is up to date):</p>

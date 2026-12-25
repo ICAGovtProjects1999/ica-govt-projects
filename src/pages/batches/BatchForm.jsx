@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { db } from '../../lib/supabase'
+import DateInput from '../../components/DateInput'
 
 export default function BatchForm() {
   const navigate = useNavigate()
@@ -91,8 +92,8 @@ export default function BatchForm() {
           <label>Candidates who opt for the residential facility<input type="number" min="0" max={form.candidates || undefined} value={form.residential_candidates} onChange={set('residential_candidates')} /></label>
         )}
         {residentialOk && project.stay_type === 'residential' && <p className="muted">Residential project: every candidate of the batch is residential.</p>}
-        <label><span className="req">Batch start date</span><input type="date" required value={form.start_date} onChange={set('start_date')} /></label>
-        <label><span className="req">Batch end date</span><input type="date" required value={form.end_date} onChange={set('end_date')} /></label>
+        <label><span className="req">Batch start date</span><DateInput required value={form.start_date} onChange={set('start_date')} /></label>
+        <label><span className="req">Batch end date</span><DateInput required value={form.end_date} onChange={set('end_date')} /></label>
       </div>
       {form.tc_id && centreTrainers.length === 0 && <p className="error-text">This centre has no verified trainer. A trainer registers with the centre code and the Centre Manager verifies the profile; only then can a batch be created.</p>}
       {form.tc_id && project?.stay_type !== 'non_residential' && !centre?.offers_residential && <p className="muted">This centre does not offer the residential facility, so no candidate can be residential here.</p>}

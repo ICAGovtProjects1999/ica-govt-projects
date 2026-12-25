@@ -24,6 +24,7 @@ export function trainerMissing(t, quals, docs) {
   need.forEach(([k, l]) => { if (!filled(t[k])) out.push(l) })
   if (!['addr_line', 'addr_city', 'addr_district', 'addr_state', 'addr_pincode'].every((k) => filled(t[k]))) out.push('complete current address')
   if (!t.perm_same && !['perm_line', 'perm_city', 'perm_district', 'perm_state', 'perm_pincode'].every((k) => filled(t[k]))) out.push('complete permanent address')
+  if (!filled(t.pan_no)) out.push('PAN')
   if (!filled(t.aadhaar_no)) out.push('Aadhaar number')
   if (!filled(t.tr_id)) out.push('TR ID')
   if (!filled(t.tot_certificate_no)) out.push('TOT certificate number')
@@ -62,7 +63,7 @@ export function cleanTrainer(t) {
     perm_state: t.perm_same ? null : txt(t.perm_state), perm_pincode: t.perm_same ? null : txt(t.perm_pincode),
     aadhaar_no: filled(t.aadhaar_no) ? String(t.aadhaar_no).replace(/\s+/g, '') : null,
     pan_no: filled(t.pan_no) ? String(t.pan_no).trim().toUpperCase() : null,
-    tr_id: txt(t.tr_id), tot_certificate_no: txt(t.tot_certificate_no), tot_certificate_date: t.tot_certificate_date || null,
+    tr_id: txt(t.tr_id), tot_certificate_no: txt(t.tot_certificate_no), tot_certificate_date: t.tot_certificate_date || null, tot_expiry_date: t.tot_expiry_date || null,
     bank_holder: txt(t.bank_holder), bank_name: txt(t.bank_name), bank_account_no: txt(t.bank_account_no),
     bank_ifsc: filled(t.bank_ifsc) ? String(t.bank_ifsc).trim().toUpperCase() : null, bank_branch: txt(t.bank_branch),
   }

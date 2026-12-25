@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { db } from '../../lib/supabase'
+import DateInput from '../../components/DateInput'
 
 const EMPTY = {
   tender_ref: '', title: '', department: '', state_id: '', scheme_id: '', published_date: '', last_date: '', extended_date: '',
@@ -85,7 +86,7 @@ export default function TenderForm() {
   const field = (key, label, props = {}) => (
     <label>
       <span className={REQUIRED.includes(key) ? 'req' : undefined}>{label}</span>
-      <input value={form[key]} onChange={set(key)} required={REQUIRED.includes(key)} {...props} />
+      props.type === 'date' ? <DateInput value={form[key]} onChange={set(key)} required={REQUIRED.includes(key)} /> : <input value={form[key]} onChange={set(key)} required={REQUIRED.includes(key)} {...props} />
     </label>
   )
 

@@ -5,6 +5,7 @@ import { INVOICE_STATUS, billingPermissions, invoiceFlag, isDue } from '../../li
 import { formatDate, formatMoney } from '../../lib/format'
 import InvoiceView from './InvoiceView'
 import { db } from '../../lib/supabase'
+import DateInput from '../../components/DateInput'
 
 const today = () => new Date().toISOString().slice(0, 10)
 
@@ -115,7 +116,7 @@ export default function BillingDetail() {
           <p className="muted">Make the entry in the accounting software and record it here. You do not make the invoice: the system generates it from the project, entity and batch details, with the invoice number, GST and bank details filled in.</p>
           <div className="grid2">
             <label><span className="req">Accounting entry reference</span><input required value={f.entry_ref} onChange={set('entry_ref')} /></label>
-            <label><span className="req">Entry date</span><input type="date" required value={f.entry_date} onChange={set('entry_date')} /></label>
+            <label><span className="req">Entry date</span><DateInput required value={f.entry_date} onChange={set('entry_date')} /></label>
             <label><span className="req">GST</span>
               <select value={f.gst_applicable} onChange={set('gst_applicable')}><option value="yes">GST applicable (added on top)</option><option value="no">Non-GST</option></select>
             </label>
@@ -136,13 +137,13 @@ export default function BillingDetail() {
             </dl>
             {inv.status === 'invoiced' && perms.submit && (
               <div className="toolbar">
-                <label className="inline">Submitted to the department on <input type="date" value={f.submitted_on} onChange={set('submitted_on')} /></label>
+                <label className="inline">Submitted to the department on <DateInput value={f.submitted_on} onChange={set('submitted_on')} /></label>
                 <button type="button" disabled={busy} onClick={() => step({ status: 'submitted', submitted_on: f.submitted_on })}>Mark submitted to the department</button>
               </div>
             )}
             {inv.status === 'submitted' && perms.receive && (
               <div className="toolbar">
-                <label className="inline">Received on <input type="date" value={f.received_on} onChange={set('received_on')} /></label>
+                <label className="inline">Received on <DateInput value={f.received_on} onChange={set('received_on')} /></label>
                 <label className="inline">Amount (Rs) <input type="number" min="0" step="any" value={f.received_amount} onChange={set('received_amount')} /></label>
                 <button type="button" disabled={busy} onClick={() => step({ status: 'received', received_on: f.received_on, received_amount: Number(f.received_amount) })}>Record the receipt</button>
               </div>

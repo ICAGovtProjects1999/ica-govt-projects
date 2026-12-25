@@ -5,6 +5,7 @@ import { INVOICE_STATUS, invoiceFlag } from '../../lib/billing'
 import { BATCH_STATUS_STYLE, batchStatus, billingStatus } from '../../lib/batches'
 import { formatDate, formatMoney } from '../../lib/format'
 import { db } from '../../lib/supabase'
+import DateInput from '../../components/DateInput'
 
 const DATES = [
   ['start_date', 'Batch start date'], ['end_date', 'Batch end date'], ['assessment_date', 'Assessment date'], ['certification_date', 'Certification date'],
@@ -82,7 +83,7 @@ export default function BatchDetail() {
         <div className="grid2">
           <label>Candidates<input type="number" min="1" disabled={!canEdit} value={form.candidates} onChange={set('candidates')} /></label>
           <label>Residential candidates<input type="number" min="0" disabled={!canEdit || batch.projects?.stay_type === 'non_residential'} value={form.residential_candidates} onChange={set('residential_candidates')} /></label>
-          {DATES.map(([k, label]) => <label key={k}>{label}<input type="date" disabled={!canEdit} value={form[k]} onChange={set(k)} /></label>)}
+          {DATES.map(([k, label]) => <label key={k}>{label}<DateInput disabled={!canEdit} value={form[k]} onChange={set(k)} /></label>)}
         </div>
         <label className="check"><input type="checkbox" style={{ width: 'auto' }} disabled={!canEdit} checked={onHold} onChange={(e) => setOnHold(e.target.checked)} /> Batch on hold</label>
         {canEdit && <div className="actions"><button type="submit">Save</button>{saved && <span className="ok-text">Saved</span>}</div>}

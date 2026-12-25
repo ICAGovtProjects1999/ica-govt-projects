@@ -6,6 +6,7 @@ import { db } from '../../lib/supabase'
 import { TENDER_STATUS, compareTenders, deadlineFlag, effectiveLastDate, isLive, tenderPermissions } from '../../lib/tenders'
 import { buildActions } from '../../lib/tenderActions'
 import ActionPanel from './ActionPanel'
+import DateInput from '../../components/DateInput'
 
 export default function TenderList() {
   const { roles } = useAuth()
@@ -80,8 +81,8 @@ export default function TenderList() {
           <option value="all">All statuses</option>
           {Object.entries(TENDER_STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
         </select>
-        <label className="inline">Last date from <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-        <label className="inline">to <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        <label className="inline">Last date from <DateInput value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+        <label className="inline">to <DateInput value={to} onChange={(e) => setTo(e.target.value)} /></label>
         {(from || to) && <button type="button" className="secondary" onClick={() => { setFrom(''); setTo('') }}>Clear dates</button>}
       </div>
       {error && <p className="error">{error}</p>}
