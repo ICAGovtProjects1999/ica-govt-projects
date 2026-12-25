@@ -1,3 +1,5 @@
+import ExcelUpload from './ExcelUpload'
+import { norm, toNumber, toYesNo } from '../../lib/excel'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { formatMoney } from '../../lib/format'
@@ -113,6 +115,58 @@ export default function ProjectForm() {
     const tid = e.target.value
     if (!tid) { setForm((f) => ({ ...f, tender_id: '' })); return }
     fillFromTender(wonTenders.find((x) => x.id === tid))
+  }
+
+
+  // ---- Excel upload: each handler checks every row and loads nothing unless all rows are valid.
+  function numberOrError(v, label, row, errors) {
+    const n = toNumber(v)
+    if (n === null || Number.isNaN(n)) { errors.push(`Row ${row}: ${label} must be a number, zero or more`); return 0 }
+    return n
+  }
+  function loadStates(rows) {
+    const errors = []
+    const out = rows.map((r) => {
+      const st = lists.states.find((x) => norm(x.name) === norm(r.state))
+      if (!st) errors.push(`Row ${r.__row}: state "${r.state ?? ''}" is not in Master data`)
+      return { state_id: st?.id ?? '', target: String(numberOrError(r.target, 'Target', r.__row, errors)) }
+    })
+    if (new Set(out.map((r) => r.state_id)).size !== out.length && !errors.length) errors.push('A state appears more than once in the file')
+    if (!errors.length) setStateRows(out)
+    return errors
+  }
+  function loadDistricts(rows) {
+    const errors = []
+    const out = rows.map((r) => {
+      const matches = lists.districts.filter((x) => norm(x.name) === norm(r.district) && (!r.state || norm(x.states?.name) === norm(r.state)))
+      if (matches.length === 0) errors.push(`Row ${r.__row}: district "${r.district ?? ''}"${r.state ? ` in ${r.state}` : ''} is not in Master data`)
+      else if (matches.length > 1) errors.push(`Row ${r.__row}: "${r.district}" exists in more than one state. Fill the State column`)
+      return { district_id: matches.length === 1 ? matches[0].id : '', target: String(numberOrError(r.target, 'Target', r.__row, errors)) }
+    })
+    if (!errors.length) setDistrictRows(out)
+    return errors
+  }
+  function loadJobRoles(rows) {
+    const errors = []
+    const out = rows.map((r) => {
+      const matches = lists.trades.filter((t) => norm(t.name) === norm(r['job role']) && (!r.sector || norm(lists.sectors.find((x) => x.id === t.sector_id)?.name) === norm(r.sector)))
+      if (matches.length === 0) errors.push(`Row ${r.__row}: job role "${r['job role'] ?? ''}"${r.sector ? ` in sector ${r.sector}` : ''} is not in Master data`)
+      else if (matches.length > 1) errors.push(`Row ${r.__row}: "${r['job role']}" exists in more than one sector. Fill the Sector column`)
+      const t = matches.length === 1 ? matches[0] : null
+      const hrs = (col, std) => (r[col] === '' || r[col] == null ? (Number(std) > 0 ? String(std) : '') : String(numberOrError(r[col], col, r.__row, errors)))
+      return {
+        ...BLANK_ROLE,
+        sector_id: t?.sector_id ?? '', trade_id: t?.id ?? '',
+        version: r.version ? String(r.version) : (t?.version ?? ''),
+        target: String(numberOrError(r.target, 'Target', r.__row, errors)),
+        theory_hours: hrs('theory hours', t?.theory_hours), practical_hours: hrs('practical hours', t?.practical_hours), ojt_hours: hrs('ojt hours', t?.ojt_hours),
+        ojt_paid: toYesNo(r['ojt paid']),
+        rate_per_hour: r['rate per hour'] === '' || r['rate per hour'] == null ? '' : String(numberOrError(r['rate per hour'], 'Rate per hour', r.__row, errors)),
+        holiday_days: r.holidays === '' || r.holidays == null ? '' : String(numberOrError(r.holidays, 'Holidays', r.__row, errors)),
+      }
+    })
+    if (!errors.length) setJobRoles(out)
+    return errors
   }
 
   const editRow = (list, setList, i, key) => (e) => {
@@ -309,6 +363,7 @@ export default function ProjectForm() {
       {overMaster.length > 0 && <p className="error">The master target is {master}, but {overMaster.map(([l, t]) => `${l} is ${t}`).join(' and ')}. A split cannot be more than the master target. Reduce it before saving.</p>}
 
       <h3>State-wise</h3>
+      <ExcelUpload fileName="State_targets_template.xlsx" headers={['State', 'Target']} example={[[lists.states[0]?.name ?? 'Gujarat', 100]]} allowed={{ title: 'States', values: lists.states.map((x) => x.name) }} onRows={loadStates} />
       <table>
         <thead><tr><th>State</th><th>Target</th><th /></tr></thead>
         <tbody>
@@ -332,6 +387,7 @@ export default function ProjectForm() {
       </p>
 
       <h3>District-wise (optional)</h3>
+      <ExcelUpload fileName="District_targets_template.xlsx" headers={['District', 'State', 'Target']} example={[[lists.districts[0]?.name ?? 'Ahmedabad', lists.districts[0]?.states?.name ?? 'Gujarat', 50]]} allowed={{ title: 'District (State)', values: lists.districts.map((d) => `${d.name} (${d.states?.name})`) }} onRows={loadDistricts} disabled={lists.districts.length === 0} />
       {lists.districts.length === 0 && <p className="muted">No districts in master data yet. Head - Govt Projects adds them under Master data.</p>}
       {districtRows.length > 0 && (
         <table>
@@ -375,6 +431,9 @@ export default function ProjectForm() {
       ))}
 
       <h2>Job roles and training hours</h2>
+      <ExcelUpload fileName="Job_roles_template.xlsx" headers={['Sector', 'Job role', 'Version', 'Target', 'Theory hours', 'Practical hours', 'OJT hours', 'OJT paid', 'Rate per hour', 'Holidays']}
+        example={[[lists.sectors.find((x) => x.id === lists.trades[0]?.sector_id)?.name ?? '', lists.trades[0]?.name ?? 'Tailor', lists.trades[0]?.version ?? '', 100, '', '', '', 'No', 30, 0]]}
+        allowed={{ title: 'Sector / Job role', values: lists.trades.map((t) => `${lists.sectors.find((x) => x.id === t.sector_id)?.name ?? ''} / ${t.name}`) }} onRows={loadJobRoles} />
       <p className="muted">Job role and trade mean the same. Pick the sector first, then the job role and its version. Each job role has its own training hours; choosing a job role fills the standard hours from Master data, and you can change them for this project. Tick "OJT paid" only when the scheme pays for on-the-job training. Cost per candidate = payable hours x rate per hour. The job role targets must add up to the master target.</p>
       {lists.trades.length === 0 && <p className="muted">No job roles in master data yet. Head - Govt Projects adds them under Master data.</p>}
       <table>
