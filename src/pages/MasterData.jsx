@@ -6,7 +6,7 @@ const LISTS = [
   { key: 'states', label: 'States', table: 'states', noun: 'state', query: () => db.from('states').select('id, code, name, is_pilot, zone_id, zones(name)').order('name') },
   { key: 'zones', label: 'Zones', table: 'zones', noun: 'zone', query: () => db.from('zones').select('id, code, name').order('name') },
   { key: 'sectors', label: 'Sectors', table: 'sectors', noun: 'sector', query: () => db.from('sectors').select('id, code, name').order('name') },
-  { key: 'trades', label: 'Job roles (trades)', table: 'trades', noun: 'job role', query: () => db.from('trades').select('id, code, name, version, sector_id, sectors(name), theory_hours, practical_hours, ojt_hours').order('name') },
+  { key: 'trades', label: 'Job roles (trades)', table: 'trades', noun: 'job role', query: () => db.from('trades').select('id, code, name, version, sector_id, sectors(name), residential_cost_per_candidate, theory_hours, practical_hours, ojt_hours').order('name') },
   { key: 'districts', label: 'Districts', table: 'districts', noun: 'district', query: () => db.from('districts').select('id, code, name, state_id, states(name)').order('name') },
   { key: 'schemes', label: 'Schemes', table: 'schemes', noun: 'scheme', query: () => db.from('schemes').select('id, code, name, is_active').order('name') },
 ]
@@ -24,6 +24,7 @@ export default function MasterData() {
   const [sectorList, setSectorList] = useState([])
   const [newSector, setNewSector] = useState('')
   const [newVersion, setNewVersion] = useState('')
+  const [newResCost, setNewResCost] = useState('')
   const [newHours, setNewHours] = useState({ theory_hours: '', practical_hours: '', ojt_hours: '' })
   const [stateList, setStateList] = useState([])
   const [zoneList, setZoneList] = useState([])
@@ -75,16 +76,17 @@ export default function MasterData() {
       for (const k of Object.keys(newHours)) row[k] = Number(newHours[k] || 0)
       row.sector_id = newSector || null
       row.version = newVersion.trim() || null
+      row.residential_cost_per_candidate = Number(newResCost || 0)
     }
     const { error: err } = await db.from(list.table).insert(row)
     if (err) setFormError(err.code === '23505' ? 'This code already exists. Change the short code.' : err.message)
-    else { setNewName(''); setNewCode(''); setNewState(''); setNewZone(''); setNewHours({ theory_hours: '', practical_hours: '', ojt_hours: '' }); setNewSector(''); setNewVersion(''); setReload((n) => n + 1) }
+    else { setNewName(''); setNewCode(''); setNewState(''); setNewZone(''); setNewHours({ theory_hours: '', practical_hours: '', ojt_hours: '' }); setNewSector(''); setNewVersion(''); setNewResCost(''); setReload((n) => n + 1) }
   }
 
   function startEdit(r) {
     setFormError(null)
     setEditId(r.id)
-    setDraft({ name: r.name, sector_id: r.sector_id ?? '', version: r.version ?? '', theory_hours: r.theory_hours ?? 0, practical_hours: r.practical_hours ?? 0, ojt_hours: r.ojt_hours ?? 0, zone_id: r.zone_id ?? '', is_pilot: Boolean(r.is_pilot), state_id: r.state_id ?? '' })
+    setDraft({ name: r.name, sector_id: r.sector_id ?? '', version: r.version ?? '', residential_cost_per_candidate: r.residential_cost_per_candidate ?? 0, theory_hours: r.theory_hours ?? 0, practical_hours: r.practical_hours ?? 0, ojt_hours: r.ojt_hours ?? 0, zone_id: r.zone_id ?? '', is_pilot: Boolean(r.is_pilot), state_id: r.state_id ?? '' })
   }
 
   async function saveEdit(r) {
@@ -93,7 +95,7 @@ export default function MasterData() {
     const patch = { name: draft.name.trim() }
     if (active === 'states') { patch.zone_id = draft.zone_id || null; patch.is_pilot = draft.is_pilot }
     if (active === 'districts') patch.state_id = draft.state_id
-    if (active === 'trades') { patch.sector_id = draft.sector_id || null; patch.version = draft.version?.trim() || null }
+    if (active === 'trades') { patch.sector_id = draft.sector_id || null; patch.version = draft.version?.trim() || null; patch.residential_cost_per_candidate = Number(draft.residential_cost_per_candidate || 0) }
     if (active === 'trades') for (const k of ['theory_hours', 'practical_hours', 'ojt_hours']) patch[k] = Number(draft[k] || 0)
     const { error: err } = await db.from(list.table).update(patch).eq('id', r.id)
     if (err) setFormError(err.message)
@@ -152,6 +154,7 @@ export default function MasterData() {
                 </select>
               </label>
             )}
+            {active === 'trades' && <label>Residential cost per candidate (Rs)<input type="number" min="0" step="any" value={newResCost} onChange={(e) => setNewResCost(e.target.value)} placeholder="0 if none" /></label>}
             {active === 'trades' && <label>Version<input value={newVersion} onChange={(e) => setNewVersion(e.target.value)} placeholder="e.g. 1.0" /></label>}
             {active === 'trades' && ['theory_hours', 'practical_hours', 'ojt_hours'].map((k) => (
               <label key={k}>{HOURS[k]}
@@ -180,7 +183,7 @@ export default function MasterData() {
               {active === 'trades' && <th>Sector</th>}<th>Code</th><th>Name</th>{active === 'trades' && <th>Version</th>}
               {active === 'states' && (<><th>Zone</th><th>Pilot</th></>)}
               {active === 'districts' && <th>State</th>}
-              {active === 'trades' && <><th>Theory hrs</th><th>Practical hrs</th><th>OJT hrs</th></>}
+              {active === 'trades' && <><th>Theory hrs</th><th>Practical hrs</th><th>OJT hrs</th><th>Residential cost</th></>}
               {active === 'schemes' && <th>Active</th>}
               {isAdmin && <th></th>}
             </tr>
@@ -230,6 +233,7 @@ export default function MasterData() {
                   {active === 'trades' && ['theory_hours', 'practical_hours', 'ojt_hours'].map((k) => (
                     <td key={k}>{editing ? <input type="number" min="0" step="any" style={{ width: 80 }} value={draft[k]} onChange={(e) => setDraft({ ...draft, [k]: e.target.value })} /> : Number(r[k] ?? 0)}</td>
                   ))}
+                  {active === 'trades' && <td>{editing ? <input type="number" min="0" step="any" style={{ width: 100 }} value={draft.residential_cost_per_candidate} onChange={(e) => setDraft({ ...draft, residential_cost_per_candidate: e.target.value })} /> : Number(r.residential_cost_per_candidate ?? 0)}</td>}
                   {active === 'schemes' && <td>{r.is_active ? 'Yes' : 'No'}</td>}
                   {isAdmin && (
                     <td>

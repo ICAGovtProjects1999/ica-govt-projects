@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { formatMoney } from '../../lib/format'
-import { costPerCandidate, hasResidential, payableHours, residentialCostPerCandidate, round2, trainingDays } from '../../lib/projects'
+import { costPerCandidate, hasFixedResidential, hasResidential, payableHours, residentialCost, round2, trainingDays } from '../../lib/projects'
 
 const heads = (rows) => rows.map((t, i) => <th key={i}>{t.name || `Tranche ${i + 1}`} ({round2(Number(t.percent))}%)</th>)
 const cells = (rows, batch) => rows.map((t, i) => <td key={i}>{formatMoney((batch * Number(t.percent)) / 100)}</td>)
@@ -46,21 +46,21 @@ export default function BillingPreview({ project, jobRoles, tranches, residentia
       {hasResidential(project) && (
         <>
           <h3>Residential ({residents} candidate{residents === 1 ? '' : 's'} in the batch opt for it)</h3>
-          {rates.length === 0 || resRows.length === 0 ? <p className="muted">Add a residential rate per day and the residential payment tranches to see this.</p> : (
+          {resRows.length === 0 || (rates.length === 0 && !roles.some(hasFixedResidential)) ? <p className="muted">Add a residential cost per candidate for the job roles (or a residential rate per day) and the residential payment tranches to see this.</p> : (
             <table>
               <thead>
                 <tr><th>Job role</th><th>Training days</th><th>Location</th><th>Rate / day</th><th>Cost per candidate</th><th>Batch residential billing</th>{heads(resRows)}</tr>
               </thead>
               <tbody>
-                {roles.flatMap((r, n) => rates.map((rt, k) => {
-                  const per = residentialCostPerCandidate(r, hpd, rt.rate_per_day)
+                {roles.flatMap((r, n) => (hasFixedResidential(r) ? [null] : rates).map((rt, k) => {
+                  const per = residentialCost(r, hpd, rt?.rate_per_day)
                   const batch = residents * per
                   return (
                     <tr key={`${n}-${k}`}>
                       <td>{k === 0 ? nameOf(r) : ''}</td>
-                      <td>{k === 0 ? `${trainingDays(r, hpd)} (incl. ${Number(r.holiday_days || 0)} holidays)` : ''}</td>
-                      <td>{rt.location} ({rt.category})</td>
-                      <td>{formatMoney(rt.rate_per_day)}</td>
+                      <td>{k === 0 ? (rt ? `${trainingDays(r, hpd)} (incl. ${Number(r.holiday_days || 0)} holidays)` : '-') : ''}</td>
+                      <td>{rt ? `${rt.location} (${rt.category})` : 'Fixed cost for the job role'}</td>
+                      <td>{rt ? formatMoney(rt.rate_per_day) : '-'}</td>
                       <td>{formatMoney(per)}</td>
                       <td>{formatMoney(batch)}</td>
                       {cells(resRows, batch)}

@@ -13,7 +13,7 @@ const EMPTY = {
   tp_id: '', billing_dept_name: '', billing_account_no: '', billing_pan: '', billing_tan: '', billing_gst: '',
 }
 const NUMERIC = ['master_target', 'project_value', 'hours_per_day']
-const BLANK_ROLE = { sector_id: '', version: '', trade_id: '', target: '', theory_hours: '', practical_hours: '', ojt_hours: '', ojt_paid: false, rate_per_hour: '', holiday_days: '' }
+const BLANK_ROLE = { sector_id: '', version: '', residential_cost_per_candidate: '', trade_id: '', target: '', theory_hours: '', practical_hours: '', ojt_hours: '', ojt_paid: false, rate_per_hour: '', holiday_days: '' }
 const num = (v) => Number(v || 0)
 const sum = (rows, key = 'target') => rows.reduce((a, r) => a + num(r[key]), 0)
 
@@ -50,7 +50,7 @@ export default function ProjectForm() {
       db.from('states').select('id, name').order('name'),
       db.from('schemes').select('id, name').eq('is_active', true).order('name'),
       db.from('training_partners').select('id, name').eq('is_active', true).order('name'),
-      db.from('trades').select('id, name, sector_id, version, theory_hours, practical_hours, ojt_hours').order('name'),
+      db.from('trades').select('id, name, sector_id, version, residential_cost_per_candidate, theory_hours, practical_hours, ojt_hours').order('name'),
       db.from('districts').select('id, name, state_id, states(name)').order('name'),
       db.from('tenders').select('id, tender_ref, title, department, scheme_id, state_id, project_value, payment_terms').eq('status', 'won'),
       db.from('projects').select('tender_id'),
@@ -162,6 +162,7 @@ export default function ProjectForm() {
         theory_hours: hrs('theory hours', t?.theory_hours), practical_hours: hrs('practical hours', t?.practical_hours), ojt_hours: hrs('ojt hours', t?.ojt_hours),
         ojt_paid: toYesNo(r['ojt paid']),
         rate_per_hour: r['rate per hour'] === '' || r['rate per hour'] == null ? '' : String(numberOrError(r['rate per hour'], 'Rate per hour', r.__row, errors)),
+        residential_cost_per_candidate: r['residential cost'] === '' || r['residential cost'] == null ? (Number(t?.residential_cost_per_candidate) > 0 ? String(t.residential_cost_per_candidate) : '') : String(numberOrError(r['residential cost'], 'Residential cost', r.__row, errors)),
         holiday_days: r.holidays === '' || r.holidays == null ? '' : String(numberOrError(r.holidays, 'Holidays', r.__row, errors)),
       }
     })
@@ -268,7 +269,7 @@ export default function ProjectForm() {
       ['project_allocations', alloc],
       ['project_job_roles', jr.map((r) => ({
         project_id: pid, trade_id: r.trade_id, target: num(r.target), theory_hours: num(r.theory_hours), practical_hours: num(r.practical_hours),
-        version: (r.version || '').trim() || null, ojt_hours: num(r.ojt_hours), ojt_paid: Boolean(r.ojt_paid), rate_per_hour: num(r.rate_per_hour), holiday_days: num(r.holiday_days),
+        version: (r.version || '').trim() || null, residential_cost_per_candidate: num(r.residential_cost_per_candidate), ojt_hours: num(r.ojt_hours), ojt_paid: Boolean(r.ojt_paid), rate_per_hour: num(r.rate_per_hour), holiday_days: num(r.holiday_days),
       }))],
       ['project_tranches', tr.map((t, i) => ({ project_id: pid, seq: i + 1, name: t.name, percent: num(t.percent), component: t.component, milestone: t.milestone || null, offset_days: t.milestone ? num(t.offset_days) : 0 }))],
       ['project_residential_rates', withRes ? rates.filter((r) => r.location).map((r) => ({ project_id: pid, category: r.category || 'Category 1', location: r.location.trim(), rate_per_day: num(r.rate_per_day) })) : []],
@@ -431,14 +432,14 @@ export default function ProjectForm() {
       ))}
 
       <h2>Job roles and training hours</h2>
-      <ExcelUpload fileName="Job_roles_template.xlsx" headers={['Sector', 'Job role', 'Version', 'Target', 'Theory hours', 'Practical hours', 'OJT hours', 'OJT paid', 'Rate per hour', 'Holidays']}
-        example={[[lists.sectors.find((x) => x.id === lists.trades[0]?.sector_id)?.name ?? '', lists.trades[0]?.name ?? 'Tailor', lists.trades[0]?.version ?? '', 100, '', '', '', 'No', 30, 0]]}
+      <ExcelUpload fileName="Job_roles_template.xlsx" headers={['Sector', 'Job role', 'Version', 'Target', 'Theory hours', 'Practical hours', 'OJT hours', 'OJT paid', 'Rate per hour', 'Residential cost', 'Holidays']}
+        example={[[lists.sectors.find((x) => x.id === lists.trades[0]?.sector_id)?.name ?? '', lists.trades[0]?.name ?? 'Tailor', lists.trades[0]?.version ?? '', 100, '', '', '', 'No', 30, '', 0]]}
         allowed={{ title: 'Sector / Job role', values: lists.trades.map((t) => `${lists.sectors.find((x) => x.id === t.sector_id)?.name ?? ''} / ${t.name}`) }} onRows={loadJobRoles} />
       <p className="muted">Job role and trade mean the same. Pick the sector first, then the job role and its version. Each job role has its own training hours; choosing a job role fills the standard hours from Master data, and you can change them for this project. Tick "OJT paid" only when the scheme pays for on-the-job training. Cost per candidate = payable hours x rate per hour. The job role targets must add up to the master target.</p>
       {lists.trades.length === 0 && <p className="muted">No job roles in master data yet. Head - Govt Projects adds them under Master data.</p>}
       <table>
         <thead>
-          <tr><th>Sector</th><th>Job role</th><th>Version</th><th>Target</th><th>Theory hrs</th><th>Practical hrs</th><th>OJT hrs</th><th>OJT paid</th><th>Rate / hour (Rs)</th><th>Payable hrs</th><th>Cost per candidate</th>{withRes && <><th>Holidays (days)</th><th>Training days</th></>}<th /></tr>
+          <tr><th>Sector</th><th>Job role</th><th>Version</th><th>Target</th><th>Theory hrs</th><th>Practical hrs</th><th>OJT hrs</th><th>OJT paid</th><th>Rate / hour (Rs)</th><th>Payable hrs</th><th>Cost per candidate</th>{withRes && <><th>Residential cost / candidate (Rs)</th><th>Holidays (days)</th><th>Training days</th></>}<th /></tr>
         </thead>
         <tbody>
           {jobRoles.map((r, i) => (
@@ -453,7 +454,7 @@ export default function ProjectForm() {
                 <select value={r.trade_id} onChange={(e) => {
                   const t = lists.trades.find((x) => x.id === e.target.value)
                   const hrs = (v) => (Number(v) > 0 ? v : '')
-                  setJobRoles(jobRoles.map((row, n) => (n === i ? { ...row, trade_id: e.target.value, ...(t ? { sector_id: t.sector_id || row.sector_id, version: t.version || '', theory_hours: hrs(t.theory_hours), practical_hours: hrs(t.practical_hours), ojt_hours: hrs(t.ojt_hours) } : {}) } : row)))
+                  setJobRoles(jobRoles.map((row, n) => (n === i ? { ...row, trade_id: e.target.value, ...(t ? { sector_id: t.sector_id || row.sector_id, version: t.version || '', residential_cost_per_candidate: Number(t.residential_cost_per_candidate) > 0 ? t.residential_cost_per_candidate : '', theory_hours: hrs(t.theory_hours), practical_hours: hrs(t.practical_hours), ojt_hours: hrs(t.ojt_hours) } : {}) } : row)))
                 }}>
                   <option value="">Select</option>
                   {lists.trades
@@ -472,6 +473,7 @@ export default function ProjectForm() {
               <td>{formatMoney(costPerCandidate(r))}</td>
               {withRes && (
                 <>
+                  <td><input type="number" min="0" step="any" value={r.residential_cost_per_candidate ?? ''} onChange={editRow(jobRoles, setJobRoles, i, 'residential_cost_per_candidate')} style={{ width: 100 }} placeholder="from master" /></td>
                   <td><input type="number" min="0" value={r.holiday_days} onChange={editRow(jobRoles, setJobRoles, i, 'holiday_days')} style={{ width: 70 }} /></td>
                   <td title={`${totalHours(r)} hours / ${form.hours_per_day || 8} per day, rounded up, plus holidays`}>{trainingDays(r, form.hours_per_day)}</td>
                 </>
@@ -488,8 +490,8 @@ export default function ProjectForm() {
 
       {withRes && (
         <>
-          <h2>Residential rate per day</h2>
-          <p className="muted">Training days for residential = total hours (theory + practical + OJT) divided by the training hours per day, rounded up, plus the holidays you enter against each job role above. Give the residential rate per candidate per day for each location or category; a training centre uses the rate of its location. Residential cost per candidate = training days x rate per day.</p>
+          <h2>Residential rate per day (only for job roles without a fixed residential cost)</h2>
+          <p className="muted">A job role with a residential cost per candidate above uses that fixed amount and needs no rate per day. For the other job roles: training days for residential = total hours (theory + practical + OJT) divided by the training hours per day, rounded up, plus the holidays you enter against each job role above. Give the residential rate per candidate per day for each location or category; a training centre uses the rate of its location. Residential cost per candidate = training days x rate per day.</p>
           <table>
             <thead><tr><th>Category</th><th>Location (city / town)</th><th>Rate per candidate per day (Rs)</th><th /></tr></thead>
             <tbody>

@@ -39,7 +39,7 @@ export default function CentreForm() {
         db.from('states').select('id, name, code, zone_id').order('name'),
         db.from('projects').select('id, code, name, status, resume_status, tp_id, stay_type, hours_per_day').order('code'),
         db.from('project_states').select('project_id, state_id'),
-        db.from('project_job_roles').select('id, project_id, target, total_hours, cost_per_candidate, theory_hours, practical_hours, ojt_hours, holiday_days, trades(name)'),
+        db.from('project_job_roles').select('id, project_id, target, total_hours, cost_per_candidate, residential_cost_per_candidate, theory_hours, practical_hours, ojt_hours, holiday_days, trades(name)'),
         db.from('training_centres').select('id, code'),
         db.from('project_tranches').select('project_id, seq, name, percent, component, milestone, offset_days').eq('component', 'training').order('seq'),
         db.from('project_residential_rates').select('project_id, location, rate_per_day'),
@@ -233,7 +233,7 @@ export default function CentreForm() {
                                   <label className="inline">Residential payout per candidate (Rs)
                                     <input type="number" min="0" step="any" style={{ maxWidth: 160 }} value={resAmount(j)} onChange={(e) => setResPayouts((x) => ({ ...x, [j.id]: e.target.value }))} />
                                   </label>
-                                  <span className="muted"> {form.residential_payout_percent || '__'}% of {formatMoney(b.residential)} (residential cost at {b.rate.location}) = {autoRes(j) > 0 ? formatMoney(autoRes(j)) : '-'}.{' '}
+                                  <span className="muted"> {form.residential_payout_percent || '__'}% of {formatMoney(b.residential)} ({b.rate ? `residential cost at ${b.rate.location}` : 'fixed residential cost for this job role'}) = {autoRes(j) > 0 ? formatMoney(autoRes(j)) : '-'}.{' '}
                                     {resTyped && <button type="button" className="link" onClick={() => setResPayouts((x) => { const n = { ...x }; delete n[j.id]; return n })}>Back to automatic</button>}</span>
                                 </div>
                               )

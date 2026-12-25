@@ -228,14 +228,14 @@ export default function ProjectDetail() {
         <h2>Job roles and training hours</h2>
         {jobRoles.length === 0 ? <p className="muted">No job role added yet.</p> : (
           <table>
-            <thead><tr><th>Sector</th><th>Job role</th><th>Version</th><th>Target</th><th>Theory</th><th>Practical</th><th>OJT</th><th>Payable hrs</th><th>Rate / hr</th><th>Cost per candidate</th>{hasResidential(project) && <><th>Holidays</th><th>Training days</th></>}<th>Value at target</th></tr></thead>
+            <thead><tr><th>Sector</th><th>Job role</th><th>Version</th><th>Target</th><th>Theory</th><th>Practical</th><th>OJT</th><th>Payable hrs</th><th>Rate / hr</th><th>Cost per candidate</th>{hasResidential(project) && <><th>Residential cost / candidate</th><th>Holidays</th><th>Training days</th></>}<th>Value at target</th></tr></thead>
             <tbody>
               {jobRoles.map((r) => (
                 <tr key={r.id ?? r.trade_id}>
                   <td>{r.trades?.sectors?.name ?? ''}</td><td>{r.trades?.name}</td><td>{r.version ?? ''}</td><td>{r.target}</td><td>{r.theory_hours}</td><td>{r.practical_hours}</td>
                   <td>{r.ojt_hours}{Number(r.ojt_hours) > 0 ? (r.ojt_paid ? ' (paid)' : ' (not paid)') : ''}</td>
                   <td>{payableHours(r)}</td><td>{formatMoney(r.rate_per_hour)}</td><td>{formatMoney(costPerCandidate(r))}</td>
-                  {hasResidential(project) && <><td>{r.holiday_days ?? 0}</td><td title={`${totalHours(r)} hours / ${project.hours_per_day ?? 8} per day plus holidays`}>{trainingDays(r, project.hours_per_day)}</td></>}
+                  {hasResidential(project) && <><td>{Number(r.residential_cost_per_candidate) > 0 ? formatMoney(r.residential_cost_per_candidate) : 'By rate per day'}</td><td>{r.holiday_days ?? 0}</td><td title={`${totalHours(r)} hours / ${project.hours_per_day ?? 8} per day plus holidays`}>{trainingDays(r, project.hours_per_day)}</td></>}
                   <td>{formatMoney(roleValue(r))}</td>
                 </tr>
               ))}

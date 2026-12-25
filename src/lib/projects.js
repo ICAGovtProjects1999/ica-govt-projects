@@ -49,6 +49,9 @@ export const trainingDays = (r, hoursPerDay = 8) => {
 }
 // Residential cost per candidate = training days x rate per day at the centre's location.
 export const residentialCostPerCandidate = (r, hoursPerDay, ratePerDay) => trainingDays(r, hoursPerDay) * Number(ratePerDay || 0)
+// A fixed residential cost per candidate on the job role wins; otherwise training days x the location's rate per day.
+export const hasFixedResidential = (r) => Number(r?.residential_cost_per_candidate || 0) > 0
+export const residentialCost = (r, hoursPerDay, ratePerDay) => (hasFixedResidential(r) ? Number(r.residential_cost_per_candidate) : residentialCostPerCandidate(r, hoursPerDay, ratePerDay))
 
 export function projectPermissions(roles, project) {
   const avp = roles.includes('ZONE_COMMANDER')
@@ -103,7 +106,7 @@ export function missingItems(project, { states = [], jobRoles = [], allocations 
   const pct = round2(sum(tranches.filter((t) => (t.component ?? 'training') === 'training'), 'percent'))
   if (pct !== 100) out.push(`training payment tranches adding up to 100 percent (now ${pct})`)
   if (hasResidential(project)) {
-    if (rates.length === 0) out.push('at least one residential rate per day')
+    if (rates.length === 0 && jobRoles.some((r) => !hasFixedResidential(r))) out.push('a residential cost per candidate for every job role (or a residential rate per day)')
     const rp = round2(sum(tranches.filter((t) => t.component === 'residential'), 'percent'))
     if (rp !== 100) out.push(`residential payment tranches adding up to 100 percent (now ${rp})`)
   }
