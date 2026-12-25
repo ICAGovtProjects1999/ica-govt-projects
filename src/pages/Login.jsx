@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { DEV_IDENTITY, useAuth } from '../auth/context'
-import { supabaseConfigured } from '../lib/supabase'
+import { supabase, supabaseConfigured } from '../lib/supabase'
 import { ROLES } from '../lib/roles'
 
 export default function Login() {
@@ -9,6 +9,35 @@ export default function Login() {
   const [password, setPassword] = useState('')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
+  const [mode, setMode] = useState('signin')
+  const [reg, setReg] = useState({ name: '', phone: '', email: '', password: '', code: '' })
+  const setR = (k) => (e) => setReg({ ...reg, [k]: e.target.value })
+
+  async function onRegister(e) {
+    e.preventDefault()
+    setMessage('')
+    if (!/^[0-9]{10}$/.test(reg.phone)) { setMessage('Mobile number must be 10 digits'); return }
+    if (reg.password.length < 8) { setMessage('Password must have at least 8 characters'); return }
+    setBusy(true)
+    try {
+      const { data: centre, error: ce } = await supabase.rpc('centre_for_code', { p_code: reg.code })
+      if (ce) throw ce
+      if (!centre) throw new Error('This centre code is not correct. Ask your Centre Manager for the code.')
+      const { data, error: se } = await supabase.auth.signUp({
+        email: reg.email.trim(), password: reg.password,
+        options: { data: { full_name: reg.name.trim(), phone: reg.phone, trainer_tc_code: reg.code.trim() } },
+      })
+      if (se) throw se
+      if (!data.session) {
+        setMode('signin'); setEmail(reg.email.trim())
+        setMessage('Registration done. Open the email we sent you to confirm your address, then sign in.')
+      }
+    } catch (err) {
+      setMessage(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
 
   async function onSubmit(e) {
     e.preventDefault()
@@ -28,7 +57,19 @@ export default function Login() {
       <h1>ICA Government Projects</h1>
       <p className="muted">Sign in to continue</p>
 
-      {supabaseConfigured ? (
+      {supabaseConfigured && mode === 'register' ? (
+        <form onSubmit={onRegister}>
+          <h2>Trainer registration</h2>
+          <p className="muted">Your Centre Manager gives you the centre code. After registering you fill in your profile and documents; the Centre Manager verifies them once.</p>
+          <label>Full name<input value={reg.name} onChange={setR('name')} required /></label>
+          <label>Mobile number<input value={reg.phone} onChange={setR('phone')} required inputMode="numeric" maxLength={10} /></label>
+          <label>Email<input type="email" value={reg.email} onChange={setR('email')} required autoComplete="username" /></label>
+          <label>Password (at least 8 characters)<input type="password" value={reg.password} onChange={setR('password')} required autoComplete="new-password" /></label>
+          <label>Centre code<input value={reg.code} onChange={setR('code')} required placeholder="for example ICA-PMV-GJ-0001" /></label>
+          <button type="submit" disabled={busy}>{busy ? 'Registering...' : 'Register'}</button>
+          <p><button type="button" className="link" onClick={() => { setMode('signin'); setMessage('') }}>Already registered? Sign in</button></p>
+        </form>
+      ) : supabaseConfigured ? (
         <form onSubmit={onSubmit}>
           <label>
             Email
@@ -39,6 +80,7 @@ export default function Login() {
             <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" />
           </label>
           <button type="submit" disabled={busy}>{busy ? 'Signing in...' : 'Sign in'}</button>
+          <p><button type="button" className="link" onClick={() => { setMode('register'); setMessage('') }}>New trainer? Register here</button></p>
         </form>
       ) : (
         <p className="notice">

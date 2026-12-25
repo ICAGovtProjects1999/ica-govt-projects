@@ -33,7 +33,7 @@ export default function Layout() {
           {modules.map((m) => (
             <NavLink key={m.key} to={m.path} end={m.path === '/'} className={({ isActive }) => (isActive ? 'nav active' : 'nav')}>
               {m.label}
-              {m.phase > 1 && !['tenders','projects','partners','centres','batches','billing'].includes(m.key) && <span className="phase">Phase {m.phase}</span>}
+              {m.phase > 1 && !['tenders','projects','partners','centres','batches','billing','trainers','myprofile'].includes(m.key) && <span className="phase">Phase {m.phase}</span>}
             </NavLink>
           ))}
         </nav>

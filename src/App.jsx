@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react'
+import { db } from './lib/supabase'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from './auth/AuthProvider'
 import { useAuth } from './auth/context'
@@ -25,6 +27,8 @@ import BatchForm from './pages/batches/BatchForm'
 import BatchList from './pages/batches/BatchList'
 import BillingDetail from './pages/billing/BillingDetail'
 import BillingList from './pages/billing/BillingList'
+import TrainerList from './pages/trainers/TrainerList'
+import TrainerProfile from './pages/trainers/TrainerProfile'
 
 function NoAccess() {
   const { signOut, profile } = useAuth()
@@ -39,13 +43,33 @@ function NoAccess() {
   )
 }
 
+// A signed-in trainer whose profile is not verified yet has no role, so he sees only his own profile page.
+function TrainerOnly() {
+  const { signOut, profile } = useAuth()
+  const [state, setState] = useState('loading')
+  useEffect(() => {
+    if (!db || !profile) return undefined
+    let cancelled = false
+    db.from('trainers').select('id').eq('user_id', profile.id).maybeSingle().then(({ data }) => { if (!cancelled) setState(data ? 'yes' : 'no') })
+    return () => { cancelled = true }
+  }, [profile])
+  if (state === 'loading') return <p className="muted pad">Loading...</p>
+  if (state === 'no') return <NoAccess />
+  return (
+    <div>
+      <div className="topbar"><strong>ICA Government Projects - Trainer</strong><span>{profile?.full_name} <button type="button" className="secondary" onClick={signOut}>Sign out</button></span></div>
+      <div className="content"><TrainerProfile self /></div>
+    </div>
+  )
+}
+
 function Gate() {
   const { signedIn, hasAccess, loading } = useAuth()
   if (loading) return <p className="muted pad">Loading...</p>
   if (!signedIn) return <Login />
-  if (!hasAccess) return <NoAccess />
+  if (!hasAccess) return <TrainerOnly />
 
-  const planned = MODULES.filter((m) => !['dashboard', 'masterdata', 'users', 'tenders', 'projects', 'partners', 'centres', 'batches', 'billing'].includes(m.key))
+  const planned = MODULES.filter((m) => !['dashboard', 'masterdata', 'users', 'tenders', 'projects', 'partners', 'centres', 'batches', 'billing', 'trainers', 'myprofile'].includes(m.key))
   return (
     <Routes>
       <Route element={<Layout />}>
@@ -69,6 +93,9 @@ function Gate() {
         <Route path="batches" element={<RequireModule module="batches"><BatchList /></RequireModule>} />
         <Route path="batches/new" element={<RequireModule module="batches"><BatchForm /></RequireModule>} />
         <Route path="batches/:id" element={<RequireModule module="batches"><BatchDetail /></RequireModule>} />
+        <Route path="trainers" element={<RequireModule module="trainers"><TrainerList /></RequireModule>} />
+        <Route path="trainers/:id" element={<RequireModule module="trainers"><TrainerProfile /></RequireModule>} />
+        <Route path="my-profile" element={<RequireModule module="myprofile"><TrainerProfile self /></RequireModule>} />
         <Route path="billing" element={<RequireModule module="billing"><BillingList /></RequireModule>} />
         <Route path="billing/:id" element={<RequireModule module="billing"><BillingDetail /></RequireModule>} />
         {planned.map((m) => (

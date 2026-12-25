@@ -28,6 +28,7 @@ export const MODULES = [
   { key: 'centres',      label: 'Training centres',     path: '/centres',      phase: 2 },
   { key: 'batches',      label: 'Batches',              path: '/batches',      phase: 2 },
   { key: 'trainers',     label: 'Trainers',             path: '/trainers',     phase: 3 },
+  { key: 'myprofile',    label: 'My profile',           path: '/my-profile',   phase: 3 },
   { key: 'trainees',     label: 'Trainees',             path: '/trainees',     phase: 3 },
   { key: 'attendance',   label: 'Attendance',           path: '/attendance',   phase: 3 },
   { key: 'assessments',  label: 'Assessments',          path: '/assessments',  phase: 3 },
@@ -47,14 +48,14 @@ const FIELD_OPS = ['dashboard', 'projects', 'centres', 'batches', 'trainers', 't
   'assessments', 'certificates', 'placements', 'handholding', 'flags', 'reports', 'masterdata']
 
 export const ROLE_MODULES = {
-  HO_ADMIN: MODULES.map((m) => m.key),
+  HO_ADMIN: MODULES.filter((m) => m.key !== 'myprofile').map((m) => m.key),
   BD: ['dashboard', 'tenders', 'reports', 'masterdata'],
   ZONE_COMMANDER: ['tenders', 'partners', 'billing', 'payments', 'audit', ...FIELD_OPS],
   TC_CM: ['dashboard', 'centres', 'batches', 'trainers', 'trainees', 'attendance', 'assessments',
     'certificates', 'placements', 'handholding', 'payments', 'flags', 'audit', 'reports'],
   TC_ADMIN_MIS: ['dashboard', 'batches', 'trainers', 'trainees', 'attendance', 'certificates', 'flags', 'reports'],
   TC_PLACEMENT: ['dashboard', 'trainees', 'placements', 'handholding', 'flags'],
-  TC_TRAINER: ['dashboard', 'batches', 'attendance', 'assessments', 'flags'],
+  TC_TRAINER: ['dashboard', 'myprofile', 'batches', 'attendance', 'assessments', 'flags'],
   TP_MIS: ['dashboard', 'centres', 'batches', 'trainees', 'attendance', 'flags', 'reports'],
   TP_PLACEMENT: ['dashboard', 'trainees', 'placements', 'handholding', 'flags', 'reports'],
   AUDIT: ['dashboard', 'projects', 'partners', 'centres', 'batches', 'trainers', 'trainees',

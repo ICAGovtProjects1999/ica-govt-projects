@@ -72,6 +72,8 @@ tr.lost { background: #fff5f4; }
 .req::after { content: ' *'; color: #b42318; }
 label.inline { display: flex; align-items: center; gap: 6px; margin: 0; font-weight: 400; } label.inline input { width: auto; margin: 0; }
 .badge.draft { background: #e4e8ee; }
+.badge.verified { background: #d1fadf; }
+.badge.returned { background: #fee4e2; color: #b42318; }
 .badge.pending_approval { background: #fef0c7; }
 .badge.active { background: #d1fadf; }
 .badge.closed { background: #e4e8ee; color: #5f6b7a; }

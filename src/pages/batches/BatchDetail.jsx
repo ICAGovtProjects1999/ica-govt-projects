@@ -22,12 +22,18 @@ export default function BatchDetail() {
   const [saved, setSaved] = useState(false)
   const [onHold, setOnHold] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [history, setHistory] = useState([])
+  const [pool, setPool] = useState([])
+  const [swap, setSwap] = useState({ trainer_id: '', reason: '' })
 
   const load = useCallback(async () => {
-    const [b, i] = await Promise.all([
-      db.from('batches').select('*, projects(code, name, stay_type), training_centres(name, location), project_job_roles(trades(name))').eq('id', id).maybeSingle(),
+    const [b, i, h] = await Promise.all([
+      db.from('batches').select('*, projects(code, name, stay_type), training_centres(name, location), project_job_roles(trades(name)), trainers(id, code, full_name, mobile)').eq('id', id).maybeSingle(),
       db.from('batch_invoices').select('*').eq('batch_id', id).order('bill_no'),
+      db.from('batch_trainers').select('*, trainers(code, full_name)').eq('batch_id', id).order('assigned_on', { ascending: false }),
     ])
+    setHistory(h.data ?? [])
+    if (b.data) db.from('trainers').select('id, code, full_name').eq('tc_id', b.data.tc_id).eq('status', 'verified').order('full_name').then(({ data }) => setPool(data ?? []))
     setBatch(b.data)
     setInvoices(i.data ?? [])
     if (b.data) setOnHold(Boolean(b.data.on_hold))
@@ -46,6 +52,12 @@ export default function BatchDetail() {
   if (!batch) return <div><p className="muted">Batch not found, or you do not have access to it.</p><Link to="/batches">Back to batches</Link></div>
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))
+  async function changeTrainer(e) {
+    e.preventDefault()
+    setError(null)
+    const { error: err } = await db.rpc('assign_batch_trainer', { p_batch: id, p_trainer: swap.trainer_id, p_reason: swap.reason })
+    if (err) setError(err.message); else { setSwap({ trainer_id: '', reason: '' }); load() }
+  }
   async function save(e) {
     e.preventDefault()
     setError(null); setSaved(false)
@@ -75,6 +87,26 @@ export default function BatchDetail() {
         <label className="check"><input type="checkbox" style={{ width: 'auto' }} disabled={!canEdit} checked={onHold} onChange={(e) => setOnHold(e.target.checked)} /> Batch on hold</label>
         {canEdit && <div className="actions"><button type="submit">Save</button>{saved && <span className="ok-text">Saved</span>}</div>}
       </form>
+      <div className="card">
+        <h2>Trainer</h2>
+        {batch.trainers ? <p><Link to={`/trainers/${batch.trainers.id}`}>{batch.trainers.full_name}</Link> ({batch.trainers.code}){batch.trainers.mobile ? `, ${batch.trainers.mobile}` : ''}</p> : <p className="error-text">No trainer is on this batch. Choose a verified trainer below.</p>}
+        {canEdit && (
+          <form onSubmit={changeTrainer} className="toolbar">
+            <select required value={swap.trainer_id} onChange={(e) => setSwap({ ...swap, trainer_id: e.target.value })}>
+              <option value="">{batch.trainers ? 'Put another trainer on the batch' : 'Choose a trainer'}</option>
+              {pool.filter((x) => x.id !== batch.trainer_id).map((x) => <option key={x.id} value={x.id}>{x.full_name} ({x.code})</option>)}
+            </select>
+            <input placeholder={batch.trainers ? 'Reason (for example: trainer left the centre)' : 'Note (optional)'} required={Boolean(batch.trainers)} value={swap.reason} onChange={(e) => setSwap({ ...swap, reason: e.target.value })} style={{ minWidth: 280 }} />
+            <button type="submit">{batch.trainers ? 'Change trainer' : 'Assign trainer'}</button>
+          </form>
+        )}
+        {history.length > 0 && (
+          <table>
+            <thead><tr><th>Trainer</th><th>From</th><th>To</th><th>Reason</th></tr></thead>
+            <tbody>{history.map((h) => <tr key={h.id}><td>{h.trainers?.full_name} ({h.trainers?.code})</td><td>{formatDate(h.assigned_on)}</td><td>{h.released_on ? formatDate(h.released_on) : 'Present'}</td><td>{h.reason ?? '-'}</td></tr>)}</tbody>
+          </table>
+        )}
+      </div>
       {invoices.length > 0 && (
         <div className="card">
           <h2>Payment schedule of this batch</h2>
