@@ -48,7 +48,7 @@ export default function ProjectForm() {
       db.from('states').select('id, name').order('name'),
       db.from('schemes').select('id, name').eq('is_active', true).order('name'),
       db.from('training_partners').select('id, name').eq('is_active', true).order('name'),
-      db.from('trades').select('id, name').order('name'),
+      db.from('trades').select('id, name, theory_hours, practical_hours, ojt_hours').order('name'),
       db.from('districts').select('id, name, state_id, states(name)').order('name'),
       db.from('tenders').select('id, tender_ref, title, department, scheme_id, state_id, project_value, payment_terms').eq('status', 'won'),
       db.from('projects').select('tender_id'),
@@ -374,7 +374,7 @@ export default function ProjectForm() {
       ))}
 
       <h2>Job roles and training hours</h2>
-      <p className="muted">Job role and trade mean the same. Each job role has its own training hours. Tick "OJT paid" only when the scheme pays for on-the-job training. Cost per candidate = payable hours x rate per hour. The job role targets must add up to the master target.</p>
+      <p className="muted">Job role and trade mean the same. Each job role has its own training hours; choosing a job role fills the standard hours from Master data, and you can change them for this project. Tick "OJT paid" only when the scheme pays for on-the-job training. Cost per candidate = payable hours x rate per hour. The job role targets must add up to the master target.</p>
       {lists.trades.length === 0 && <p className="muted">No job roles in master data yet. Head - Govt Projects adds them under Master data.</p>}
       <table>
         <thead>
@@ -384,7 +384,11 @@ export default function ProjectForm() {
           {jobRoles.map((r, i) => (
             <tr key={i}>
               <td>
-                <select value={r.trade_id} onChange={editRow(jobRoles, setJobRoles, i, 'trade_id')}>
+                <select value={r.trade_id} onChange={(e) => {
+                  const t = lists.trades.find((x) => x.id === e.target.value)
+                  const hrs = (v) => (Number(v) > 0 ? v : '')
+                  setJobRoles(jobRoles.map((row, n) => (n === i ? { ...row, trade_id: e.target.value, ...(t ? { theory_hours: hrs(t.theory_hours), practical_hours: hrs(t.practical_hours), ojt_hours: hrs(t.ojt_hours) } : {}) } : row)))
+                }}>
                   <option value="">Select</option>
                   {lists.trades.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
                 </select>
