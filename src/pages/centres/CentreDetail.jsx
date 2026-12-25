@@ -110,7 +110,7 @@ export default function CentreDetail() {
   }
 
   const facts = [
-    ['Code', tc.code], ['NSDC TC ID', tc.nsdc_tc_id ?? '-'], ['Training partner', tc.training_partners?.name], ['State', tc.states?.name], ['City / town', tc.location ?? '-'], ['Address', tc.address ?? '-'],
+    ['Code', tc.code], ['NSDC TC ID', tc.nsdc_tc_id ?? '-'], ['Training partner', tc.training_partners?.name], ['State', tc.states?.name], ['City / town', tc.location ?? '-'], ['Address', tc.address ?? '-'], ['Location (lat, long)', tc.latitude != null && tc.longitude != null ? <a href={`https://www.google.com/maps?q=${tc.latitude},${tc.longitude}`} target="_blank" rel="noreferrer">{tc.latitude}, {tc.longitude}</a> : 'Not entered. Ask the AVP to add it'],
     ['Status', tc.is_active ? 'Active' : 'Closed (no new batches)'], ['Residential facility', tc.offers_residential ? 'Yes' : 'No'], ['Washrooms', `Boys ${tc.washroom_boys ?? '-'}, girls ${tc.washroom_girls ?? '-'}`],
     ['Capacity', `${tc.capacity ?? 0} in total: boys ${tc.cap_boys_non_residential ?? 0} and girls ${tc.cap_girls_non_residential ?? 0} non-residential${tc.offers_residential ? `, boys ${tc.cap_boys_residential ?? 0} and girls ${tc.cap_girls_residential ?? 0} residential` : ''}`],
     ['Tools and equipment', tc.tools ?? '-'], ['Basic infrastructure', tc.infrastructure ?? '-'],

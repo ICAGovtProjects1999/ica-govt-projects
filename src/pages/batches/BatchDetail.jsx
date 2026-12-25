@@ -7,6 +7,7 @@ import { formatDate, formatMoney } from '../../lib/format'
 import { db } from '../../lib/supabase'
 import EnrolmentCard from './EnrolmentCard'
 import RetainerCard from './RetainerCard'
+import OpsCard from './OpsCard'
 import DateInput from '../../components/DateInput'
 
 const DATES = [
@@ -116,6 +117,7 @@ export default function BatchDetail() {
           </table>
         )}
       </div>
+      <OpsCard batch={batch} />
       {batch.projects?.schemes?.code === 'PMV' && <RetainerCard key={batch.trainer_id} batch={batch} />}
       {invoices.length > 0 && (
         <div className="card">

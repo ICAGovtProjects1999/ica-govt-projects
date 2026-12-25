@@ -7,7 +7,7 @@ import { payoutBases, pct } from '../../lib/payout'
 import { db } from '../../lib/supabase'
 
 const CAP_KEYS = ['cap_boys_non_residential', 'cap_girls_non_residential', 'cap_boys_residential', 'cap_girls_residential']
-const EMPTY = { name: '', code: '', nsdc_tc_id: '', state_id: '', location: '', address: '', offers_residential: false, tools: '', infrastructure: '', washroom_boys: '', washroom_girls: '', is_active: true, payout_percent: '', residential_payout_percent: '', cap_boys_non_residential: '', cap_girls_non_residential: '', cap_boys_residential: '', cap_girls_residential: '' }
+const EMPTY = { name: '', code: '', nsdc_tc_id: '', state_id: '', location: '', address: '', latitude: '', longitude: '', offers_residential: false, tools: '', infrastructure: '', washroom_boys: '', washroom_girls: '', is_active: true, payout_percent: '', residential_payout_percent: '', cap_boys_non_residential: '', cap_girls_non_residential: '', cap_boys_residential: '', cap_girls_residential: '' }
 
 // Create or edit a centre: the AVP of the zone picks the project(s) it works for and the job roles it runs.
 // The training partner (ICA entity) is the one set on the project, so it is not chosen here.
@@ -98,9 +98,19 @@ export default function CentreForm() {
     return { projects: p.projects.filter((x) => x !== pid), jobRoles: p.jobRoles.filter((x) => !gone.includes(x)) }
   })
 
+  function useMyLocation() {
+    if (!navigator.geolocation) { setError('This browser cannot give the location'); return }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => setForm((f) => ({ ...f, latitude: pos.coords.latitude.toFixed(6), longitude: pos.coords.longitude.toFixed(6) })),
+      () => setError('The location could not be read. Allow location for this site or type the numbers'),
+      { enableHighAccuracy: true, timeout: 20000 })
+  }
+
   async function save(e) {
     e.preventDefault()
     setError(null)
+    const hasGeo = String(form.latitude).trim() !== '' || String(form.longitude).trim() !== ''
+    if ((!id || hasGeo) && !(Number(form.latitude) >= 6 && Number(form.latitude) <= 38 && Number(form.longitude) >= 68 && Number(form.longitude) <= 98)) { setError('Enter the latitude and longitude of the centre. They must be inside India (latitude 6 to 38, longitude 68 to 98)'); return }
     if (pick.projects.length === 0) { setError('Choose at least one project this centre works for'); return }
     if (new Set(pickedProjects.map((p) => p.tp_id)).size > 1) { setError('The chosen projects belong to different ICA entities. A centre works for one training partner, so choose projects of the same entity'); return }
     if (!entityId) { setError('The chosen project has no training partner (ICA entity). Set it on the project first'); return }
@@ -117,6 +127,7 @@ export default function CentreForm() {
       name: form.name.trim(), nsdc_tc_id: form.nsdc_tc_id.trim() || null, tp_id: entityId, state_id: form.state_id,
       washroom_boys: Number(form.washroom_boys), washroom_girls: Number(form.washroom_girls), is_active: form.is_active,
       payout_percent: Number(form.payout_percent), residential_payout_percent: anyResidentialBase ? Number(form.residential_payout_percent) : null,
+      latitude: String(form.latitude).trim() === '' ? null : Number(form.latitude), longitude: String(form.longitude).trim() === '' ? null : Number(form.longitude),
       location: form.location.trim() || null, address: form.address.trim() || null, offers_residential: form.offers_residential,
       tools: form.tools.trim() || null, infrastructure: form.infrastructure.trim() || null,
       ...Object.fromEntries(CAP_KEYS.map((k) => [k, Number(form[k] || 0)])),
@@ -173,6 +184,14 @@ export default function CentreForm() {
         <label>City / town (used to pick the residential rate)<input value={form.location} onChange={set('location')} placeholder="e.g. Ahmedabad, Mehsana, Kheralu" /></label>
       </div>
       <label>Address<input value={form.address} onChange={set('address')} /></label>
+      <h2>Location of the centre</h2>
+      <p className="muted">The latitude and longitude are used to check that the trainer's daily photos are taken at the centre. Open the centre in Google Maps, right-click the building and click the numbers to copy them, or press the button below when you are at the centre.</p>
+      <div className="grid2">
+        <label><span className={id ? '' : 'req'}>Latitude (e.g. 23.022505)</span><input type="number" step="any" min="6" max="38" required={!id} value={form.latitude} onChange={set('latitude')} /></label>
+        <label><span className={id ? '' : 'req'}>Longitude (e.g. 72.571365)</span><input type="number" step="any" min="68" max="98" required={!id} value={form.longitude} onChange={set('longitude')} /></label>
+      </div>
+      <div className="actions"><button type="button" className="secondary" onClick={useMyLocation}>Use my current location</button>
+        {Number(form.latitude) > 0 && Number(form.longitude) > 0 && <a href={`https://www.google.com/maps?q=${form.latitude},${form.longitude}`} target="_blank" rel="noreferrer">Check on the map</a>}</div>
 
       <h2>Capacity and facilities</h2>
       <label className="check"><input type="checkbox" checked={form.offers_residential} onChange={set('offers_residential')} style={{ width: 'auto' }} /> This centre offers the residential facility</label>
