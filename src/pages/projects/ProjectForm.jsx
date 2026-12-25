@@ -11,7 +11,7 @@ const EMPTY = {
   tp_id: '', billing_dept_name: '', billing_account_no: '', billing_pan: '', billing_tan: '', billing_gst: '',
 }
 const NUMERIC = ['master_target', 'project_value', 'hours_per_day']
-const BLANK_ROLE = { trade_id: '', target: '', theory_hours: '', practical_hours: '', ojt_hours: '', ojt_paid: false, rate_per_hour: '', holiday_days: '' }
+const BLANK_ROLE = { sector_id: '', version: '', trade_id: '', target: '', theory_hours: '', practical_hours: '', ojt_hours: '', ojt_paid: false, rate_per_hour: '', holiday_days: '' }
 const num = (v) => Number(v || 0)
 const sum = (rows, key = 'target') => rows.reduce((a, r) => a + num(r[key]), 0)
 
@@ -35,7 +35,7 @@ export default function ProjectForm() {
   const [resTranches, setResTranches] = useState([{ name: 'Residential tranche 1', percent: '', milestone: '', offset_days: '' }])
   const [rates, setRates] = useState([{ category: 'Category 1', location: '', rate_per_day: '' }])
   const [notice, setNotice] = useState(null)
-  const [lists, setLists] = useState({ states: [], schemes: [], partners: [], trades: [], districts: [] })
+  const [lists, setLists] = useState({ states: [], schemes: [], partners: [], trades: [], districts: [], sectors: [] })
   const [wonTenders, setWonTenders] = useState([])
   const [error, setError] = useState(null)
   const [saving, setSaving] = useState(false)
@@ -48,7 +48,7 @@ export default function ProjectForm() {
       db.from('states').select('id, name').order('name'),
       db.from('schemes').select('id, name').eq('is_active', true).order('name'),
       db.from('training_partners').select('id, name').eq('is_active', true).order('name'),
-      db.from('trades').select('id, name, theory_hours, practical_hours, ojt_hours').order('name'),
+      db.from('trades').select('id, name, sector_id, version, theory_hours, practical_hours, ojt_hours').order('name'),
       db.from('districts').select('id, name, state_id, states(name)').order('name'),
       db.from('tenders').select('id, tender_ref, title, department, scheme_id, state_id, project_value, payment_terms').eq('status', 'won'),
       db.from('projects').select('tender_id'),
@@ -58,9 +58,10 @@ export default function ProjectForm() {
       id ? db.from('project_job_roles').select('*').eq('project_id', id) : empty,
       id ? db.from('project_tranches').select('name, percent, seq, component, milestone, offset_days').eq('project_id', id).order('seq') : empty,
       id ? db.from('project_residential_rates').select('category, location, rate_per_day').eq('project_id', id) : empty,
-    ]).then(([st, sc, tp, tr, di, wt, used, p, ps, pa, pj, pt, rr]) => {
+      db.from('sectors').select('id, name').order('name'),
+    ]).then(([st, sc, tp, tr, di, wt, used, p, ps, pa, pj, pt, rr, sec]) => {
       if (cancelled) return
-      setLists({ states: st.data ?? [], schemes: sc.data ?? [], partners: tp.data ?? [], trades: tr.data ?? [], districts: di.data ?? [] })
+      setLists({ states: st.data ?? [], schemes: sc.data ?? [], partners: tp.data ?? [], trades: tr.data ?? [], districts: di.data ?? [], sectors: sec.data ?? [] })
       const taken = new Set((used.data ?? []).map((r) => r.tender_id).filter(Boolean))
       const available = (wt.data ?? []).filter((t) => !taken.has(t.id) || t.id === p.data?.tender_id)
       setWonTenders(available)
@@ -213,7 +214,7 @@ export default function ProjectForm() {
       ['project_allocations', alloc],
       ['project_job_roles', jr.map((r) => ({
         project_id: pid, trade_id: r.trade_id, target: num(r.target), theory_hours: num(r.theory_hours), practical_hours: num(r.practical_hours),
-        ojt_hours: num(r.ojt_hours), ojt_paid: Boolean(r.ojt_paid), rate_per_hour: num(r.rate_per_hour), holiday_days: num(r.holiday_days),
+        version: (r.version || '').trim() || null, ojt_hours: num(r.ojt_hours), ojt_paid: Boolean(r.ojt_paid), rate_per_hour: num(r.rate_per_hour), holiday_days: num(r.holiday_days),
       }))],
       ['project_tranches', tr.map((t, i) => ({ project_id: pid, seq: i + 1, name: t.name, percent: num(t.percent), component: t.component, milestone: t.milestone || null, offset_days: t.milestone ? num(t.offset_days) : 0 }))],
       ['project_residential_rates', withRes ? rates.filter((r) => r.location).map((r) => ({ project_id: pid, category: r.category || 'Category 1', location: r.location.trim(), rate_per_day: num(r.rate_per_day) })) : []],
@@ -374,25 +375,34 @@ export default function ProjectForm() {
       ))}
 
       <h2>Job roles and training hours</h2>
-      <p className="muted">Job role and trade mean the same. Each job role has its own training hours; choosing a job role fills the standard hours from Master data, and you can change them for this project. Tick "OJT paid" only when the scheme pays for on-the-job training. Cost per candidate = payable hours x rate per hour. The job role targets must add up to the master target.</p>
+      <p className="muted">Job role and trade mean the same. Pick the sector first, then the job role and its version. Each job role has its own training hours; choosing a job role fills the standard hours from Master data, and you can change them for this project. Tick "OJT paid" only when the scheme pays for on-the-job training. Cost per candidate = payable hours x rate per hour. The job role targets must add up to the master target.</p>
       {lists.trades.length === 0 && <p className="muted">No job roles in master data yet. Head - Govt Projects adds them under Master data.</p>}
       <table>
         <thead>
-          <tr><th>Job role</th><th>Target</th><th>Theory hrs</th><th>Practical hrs</th><th>OJT hrs</th><th>OJT paid</th><th>Rate / hour (Rs)</th><th>Payable hrs</th><th>Cost per candidate</th>{withRes && <><th>Holidays (days)</th><th>Training days</th></>}<th /></tr>
+          <tr><th>Sector</th><th>Job role</th><th>Version</th><th>Target</th><th>Theory hrs</th><th>Practical hrs</th><th>OJT hrs</th><th>OJT paid</th><th>Rate / hour (Rs)</th><th>Payable hrs</th><th>Cost per candidate</th>{withRes && <><th>Holidays (days)</th><th>Training days</th></>}<th /></tr>
         </thead>
         <tbody>
           {jobRoles.map((r, i) => (
             <tr key={i}>
               <td>
+                <select value={r.sector_id || lists.trades.find((x) => x.id === r.trade_id)?.sector_id || ''} onChange={(e) => setJobRoles(jobRoles.map((row, n) => (n === i ? { ...row, sector_id: e.target.value, trade_id: '', version: '' } : row)))}>
+                  <option value="">Select sector</option>
+                  {lists.sectors.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                </select>
+              </td>
+              <td>
                 <select value={r.trade_id} onChange={(e) => {
                   const t = lists.trades.find((x) => x.id === e.target.value)
                   const hrs = (v) => (Number(v) > 0 ? v : '')
-                  setJobRoles(jobRoles.map((row, n) => (n === i ? { ...row, trade_id: e.target.value, ...(t ? { theory_hours: hrs(t.theory_hours), practical_hours: hrs(t.practical_hours), ojt_hours: hrs(t.ojt_hours) } : {}) } : row)))
+                  setJobRoles(jobRoles.map((row, n) => (n === i ? { ...row, trade_id: e.target.value, ...(t ? { sector_id: t.sector_id || row.sector_id, version: t.version || '', theory_hours: hrs(t.theory_hours), practical_hours: hrs(t.practical_hours), ojt_hours: hrs(t.ojt_hours) } : {}) } : row)))
                 }}>
                   <option value="">Select</option>
-                  {lists.trades.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                  {lists.trades
+                    .filter((t) => { const sec = r.sector_id || lists.trades.find((x) => x.id === r.trade_id)?.sector_id; return !sec || t.sector_id === sec })
+                    .map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
                 </select>
               </td>
+              <td><input value={r.version || ''} onChange={editRow(jobRoles, setJobRoles, i, 'version')} style={{ width: 70 }} placeholder="e.g. 1.0" /></td>
               <td><input type="number" min="0" value={r.target} onChange={editCapped(jobRoles, setJobRoles, i)} style={{ width: 80 }} /></td>
               <td><input type="number" min="0" step="any" value={r.theory_hours} onChange={editRow(jobRoles, setJobRoles, i, 'theory_hours')} style={{ width: 80 }} /></td>
               <td><input type="number" min="0" step="any" value={r.practical_hours} onChange={editRow(jobRoles, setJobRoles, i, 'practical_hours')} style={{ width: 80 }} /></td>

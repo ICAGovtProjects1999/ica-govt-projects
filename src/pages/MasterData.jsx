@@ -5,7 +5,8 @@ import { db } from '../lib/supabase'
 const LISTS = [
   { key: 'states', label: 'States', table: 'states', noun: 'state', query: () => db.from('states').select('id, code, name, is_pilot, zone_id, zones(name)').order('name') },
   { key: 'zones', label: 'Zones', table: 'zones', noun: 'zone', query: () => db.from('zones').select('id, code, name').order('name') },
-  { key: 'trades', label: 'Job roles (trades)', table: 'trades', noun: 'job role', query: () => db.from('trades').select('id, code, name, theory_hours, practical_hours, ojt_hours').order('name') },
+  { key: 'sectors', label: 'Sectors', table: 'sectors', noun: 'sector', query: () => db.from('sectors').select('id, code, name').order('name') },
+  { key: 'trades', label: 'Job roles (trades)', table: 'trades', noun: 'job role', query: () => db.from('trades').select('id, code, name, version, sector_id, sectors(name), theory_hours, practical_hours, ojt_hours').order('name') },
   { key: 'districts', label: 'Districts', table: 'districts', noun: 'district', query: () => db.from('districts').select('id, code, name, state_id, states(name)').order('name') },
   { key: 'schemes', label: 'Schemes', table: 'schemes', noun: 'scheme', query: () => db.from('schemes').select('id, code, name, is_active').order('name') },
 ]
@@ -20,6 +21,9 @@ export default function MasterData() {
   const [newCode, setNewCode] = useState('')
   const [newState, setNewState] = useState('')
   const [newZone, setNewZone] = useState('')
+  const [sectorList, setSectorList] = useState([])
+  const [newSector, setNewSector] = useState('')
+  const [newVersion, setNewVersion] = useState('')
   const [newHours, setNewHours] = useState({ theory_hours: '', practical_hours: '', ojt_hours: '' })
   const [stateList, setStateList] = useState([])
   const [zoneList, setZoneList] = useState([])
@@ -48,6 +52,7 @@ export default function MasterData() {
     if (!db) return
     db.from('states').select('id, name').order('name').then(({ data }) => setStateList(data ?? []))
     db.from('zones').select('id, name').order('name').then(({ data }) => setZoneList(data ?? []))
+    db.from('sectors').select('id, name').order('name').then(({ data }) => setSectorList(data ?? []))
   }, [reload])
 
   if (!db) return <p className="notice">Connect Supabase to view master data.</p>
@@ -66,16 +71,20 @@ export default function MasterData() {
     }
     if (active === 'states') row.zone_id = newZone || null
     if (active === 'schemes') row.is_active = true
-    if (active === 'trades') for (const k of Object.keys(newHours)) row[k] = Number(newHours[k] || 0)
+    if (active === 'trades') {
+      for (const k of Object.keys(newHours)) row[k] = Number(newHours[k] || 0)
+      row.sector_id = newSector || null
+      row.version = newVersion.trim() || null
+    }
     const { error: err } = await db.from(list.table).insert(row)
     if (err) setFormError(err.code === '23505' ? 'This code already exists. Change the short code.' : err.message)
-    else { setNewName(''); setNewCode(''); setNewState(''); setNewZone(''); setNewHours({ theory_hours: '', practical_hours: '', ojt_hours: '' }); setReload((n) => n + 1) }
+    else { setNewName(''); setNewCode(''); setNewState(''); setNewZone(''); setNewHours({ theory_hours: '', practical_hours: '', ojt_hours: '' }); setNewSector(''); setNewVersion(''); setReload((n) => n + 1) }
   }
 
   function startEdit(r) {
     setFormError(null)
     setEditId(r.id)
-    setDraft({ name: r.name, theory_hours: r.theory_hours ?? 0, practical_hours: r.practical_hours ?? 0, ojt_hours: r.ojt_hours ?? 0, zone_id: r.zone_id ?? '', is_pilot: Boolean(r.is_pilot), state_id: r.state_id ?? '' })
+    setDraft({ name: r.name, sector_id: r.sector_id ?? '', version: r.version ?? '', theory_hours: r.theory_hours ?? 0, practical_hours: r.practical_hours ?? 0, ojt_hours: r.ojt_hours ?? 0, zone_id: r.zone_id ?? '', is_pilot: Boolean(r.is_pilot), state_id: r.state_id ?? '' })
   }
 
   async function saveEdit(r) {
@@ -84,6 +93,7 @@ export default function MasterData() {
     const patch = { name: draft.name.trim() }
     if (active === 'states') { patch.zone_id = draft.zone_id || null; patch.is_pilot = draft.is_pilot }
     if (active === 'districts') patch.state_id = draft.state_id
+    if (active === 'trades') { patch.sector_id = draft.sector_id || null; patch.version = draft.version?.trim() || null }
     if (active === 'trades') for (const k of ['theory_hours', 'practical_hours', 'ojt_hours']) patch[k] = Number(draft[k] || 0)
     const { error: err } = await db.from(list.table).update(patch).eq('id', r.id)
     if (err) setFormError(err.message)
@@ -124,6 +134,14 @@ export default function MasterData() {
         <form onSubmit={add} className="card">
           <strong>Add a {list.noun}</strong>
           <div className="grid2">
+            {active === 'trades' && (
+              <label>Sector
+                <select value={newSector} onChange={(e) => setNewSector(e.target.value)}>
+                  <option value="">Select a sector</option>
+                  {sectorList.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                </select>
+              </label>
+            )}
             <label>Name<input required value={newName} onChange={(e) => setNewName(e.target.value)} /></label>
             <label>Short code (optional)<input value={newCode} onChange={(e) => setNewCode(e.target.value)} placeholder="made from the name if empty" /></label>
             {active === 'districts' && (
@@ -134,6 +152,7 @@ export default function MasterData() {
                 </select>
               </label>
             )}
+            {active === 'trades' && <label>Version<input value={newVersion} onChange={(e) => setNewVersion(e.target.value)} placeholder="e.g. 1.0" /></label>}
             {active === 'trades' && ['theory_hours', 'practical_hours', 'ojt_hours'].map((k) => (
               <label key={k}>{HOURS[k]}
                 <input type="number" min="0" step="any" value={newHours[k]} onChange={(e) => setNewHours({ ...newHours, [k]: e.target.value })} />
@@ -158,7 +177,7 @@ export default function MasterData() {
         <table>
           <thead>
             <tr>
-              <th>Code</th><th>Name</th>
+              {active === 'trades' && <th>Sector</th>}<th>Code</th><th>Name</th>{active === 'trades' && <th>Version</th>}
               {active === 'states' && (<><th>Zone</th><th>Pilot</th></>)}
               {active === 'districts' && <th>State</th>}
               {active === 'trades' && <><th>Theory hrs</th><th>Practical hrs</th><th>OJT hrs</th></>}
@@ -171,8 +190,19 @@ export default function MasterData() {
               const editing = editId === r.id
               return (
                 <tr key={r.id ?? r.code}>
+                  {active === 'trades' && (
+                    <td>
+                      {editing ? (
+                        <select value={draft.sector_id} onChange={(e) => setDraft({ ...draft, sector_id: e.target.value })}>
+                          <option value="">No sector</option>
+                          {sectorList.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                        </select>
+                      ) : (r.sectors?.name ?? '')}
+                    </td>
+                  )}
                   <td>{r.code}</td>
                   <td>{editing ? <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /> : r.name}</td>
+                  {active === 'trades' && <td>{editing ? <input style={{ width: 80 }} value={draft.version} onChange={(e) => setDraft({ ...draft, version: e.target.value })} /> : (r.version ?? '')}</td>}
                   {active === 'states' && (
                     <>
                       <td>
