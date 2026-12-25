@@ -7,6 +7,7 @@ import Layout from './components/Layout'
 import RequireModule from './components/RequireModule'
 import { MODULES } from './lib/roles'
 import ComingSoon from './pages/ComingSoon'
+import SetPassword from './pages/SetPassword'
 import AttendancePage from './pages/ops/AttendancePage'
 import BatchOpsList from './pages/ops/BatchOpsList'
 import ProgressPage from './pages/ops/ProgressPage'
@@ -52,7 +53,7 @@ function NoAccess() {
 
 // A signed-in trainer whose profile is not verified yet has no role, so he sees only his own profile page.
 function TrainerOnly() {
-  const { signOut, profile } = useAuth()
+  const { signOut, profile, openPasswordChange } = useAuth()
   const [state, setState] = useState('loading')
   useEffect(() => {
     if (!db || !profile) return undefined
@@ -64,16 +65,17 @@ function TrainerOnly() {
   if (state === 'no') return <NoAccess />
   return (
     <div>
-      <div className="topbar"><strong>ICA Government Projects - Trainer</strong><span>{profile?.full_name} <button type="button" className="secondary" onClick={signOut}>Sign out</button></span></div>
+      <div className="topbar"><strong>ICA Government Projects - Trainer</strong><span>{profile?.full_name} <button type="button" className="secondary" onClick={openPasswordChange}>Change password</button> <button type="button" className="secondary" onClick={signOut}>Sign out</button></span></div>
       <div className="content"><TrainerProfile self /></div>
     </div>
   )
 }
 
 function Gate() {
-  const { signedIn, hasAccess, loading } = useAuth()
+  const { signedIn, hasAccess, loading, passwordMode } = useAuth()
   if (loading) return <p className="muted pad">Loading...</p>
   if (!signedIn) return <Login />
+  if (passwordMode) return <SetPassword />
   if (!hasAccess) return <TrainerOnly />
 
   const planned = MODULES.filter((m) => !['dashboard', 'masterdata', 'users', 'tenders', 'projects', 'partners', 'centres', 'batches', 'billing', 'trainers', 'myprofile', 'payments', 'trainees', 'attendance', 'assessments', 'certificates'].includes(m.key))

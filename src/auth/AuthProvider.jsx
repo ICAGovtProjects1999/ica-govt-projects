@@ -21,6 +21,7 @@ export function AuthProvider({ children }) {
   const [devZone, setDevZone] = useState(null)
   const [loading, setLoading] = useState(Boolean(supabase))
   const [error, setError] = useState(null)
+  const [passwordMode, setPasswordMode] = useState(null) // null | 'recovery' | 'change'
 
   useEffect(() => {
     if (!supabase) return undefined
@@ -28,7 +29,8 @@ export function AuthProvider({ children }) {
       setSession(data.session)
       if (!data.session) setLoading(false)
     })
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, next) => {
+    const { data: sub } = supabase.auth.onAuthStateChange((event, next) => {
+      if (event === 'PASSWORD_RECOVERY') setPasswordMode('recovery')
       setSession(next)
       if (!next) {
         setAccess({ profile: null, scopes: [] })
@@ -92,9 +94,12 @@ export function AuthProvider({ children }) {
       canView: (key) => modulesForRoles(roles).some((m) => m.key === key),
       signIn,
       signOut,
+      passwordMode,
+      openPasswordChange: () => setPasswordMode('change'),
+      closePasswordForm: () => setPasswordMode(null),
       devSignIn: (role, zone) => { setDemoRole(role, zone); setDevRole(role); setDevZone(zone ?? null) },
     }
-  }, [session, access, devRole, devZone, loading, error, signIn, signOut])
+  }, [session, access, devRole, devZone, loading, error, signIn, signOut, passwordMode])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

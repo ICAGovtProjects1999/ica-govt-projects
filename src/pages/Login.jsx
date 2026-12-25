@@ -10,6 +10,7 @@ export default function Login() {
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [mode, setMode] = useState('signin')
+  const [info, setInfo] = useState('')
   const [reg, setReg] = useState({ name: '', phone: '', email: '', password: '', code: '' })
   const setR = (k) => (e) => setReg({ ...reg, [k]: e.target.value })
 
@@ -37,6 +38,15 @@ export default function Login() {
     } finally {
       setBusy(false)
     }
+  }
+
+  async function onForgot() {
+    setMessage(''); setInfo('')
+    if (!email.trim()) { setMessage('Type your email above first, then press "Forgot password?"'); return }
+    setBusy(true)
+    const { error: err } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: window.location.origin })
+    setBusy(false)
+    if (err) setMessage(err.message); else setInfo('A password reset link has been sent to your email. Open it to set a new password.')
   }
 
   async function onSubmit(e) {
@@ -80,6 +90,7 @@ export default function Login() {
             <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" />
           </label>
           <button type="submit" disabled={busy}>{busy ? 'Signing in...' : 'Sign in'}</button>
+          <p><button type="button" className="link" onClick={onForgot}>Forgot password?</button></p>
           <p><button type="button" className="link" onClick={() => { setMode('register'); setMessage('') }}>New trainer? Register here</button></p>
         </form>
       ) : (
@@ -88,6 +99,7 @@ export default function Login() {
         </p>
       )}
 
+      {info && <p className="ok-text">{info}</p>}
       {(message || error) && <p className="error">{message || error}</p>}
 
       {DEV_IDENTITY && (

@@ -5,7 +5,7 @@ import { ROLES } from '../lib/roles'
 import { db, isDemo } from '../lib/supabase'
 
 export default function Layout() {
-  const { modules, profile, roles, signOut } = useAuth()
+  const { modules, profile, roles, signOut, openPasswordChange } = useAuth()
   const location = useLocation()
   const [unread, setUnread] = useState(0)
 
@@ -46,6 +46,7 @@ export default function Layout() {
           </div>
           <div>
             <Link to="/notifications"><button type="button" className="bell">Notifications{unread > 0 && <span className="count">{unread}</span>}</button></Link>
+            <button type="button" className="secondary" onClick={openPasswordChange}>Change password</button>
             <button type="button" onClick={signOut}>Sign out</button>
           </div>
         </header>
