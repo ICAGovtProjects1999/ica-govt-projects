@@ -5,7 +5,7 @@ import { missingDocs } from '../../lib/candidates'
 import { formatDate } from '../../lib/format'
 import { db } from '../../lib/supabase'
 
-const MANAGE = ['TC_CM', 'TC_ADMIN_MIS', 'ZONE_COMMANDER']
+const MANAGE = ['TC_ADMIN_MIS']
 
 export default function CandidateList() {
   const { roles } = useAuth()

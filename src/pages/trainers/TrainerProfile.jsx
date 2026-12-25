@@ -8,8 +8,8 @@ import { db } from '../../lib/supabase'
 import { BLANK_EXP, BLANK_QUAL, DOC_LABEL, EXP_DOC_KINDS, MANDATORY_DOCS, QUAL_LEVELS, STATUS_LABEL, cleanTrainer, friendlyTrainerError, trainerMissing, validateExperience, validateTrainer } from '../../lib/trainers'
 
 const MAX_MB = 10
-const STAFF = ['TC_CM', 'TC_ADMIN_MIS', 'ZONE_COMMANDER']
-const VERIFIERS = ['TC_CM', 'ZONE_COMMANDER']
+const STAFF = ['TC_CM', 'TC_ADMIN_MIS']
+const VERIFIERS = ['TC_CM']
 const safeName = (n) => n.replace(/[^\w.\- ]+/g, '_')
 
 // One trainer's complete profile. Opened by the trainer himself ("My profile") and by the centre's staff (/trainers/:id).
@@ -104,6 +104,7 @@ export default function TrainerProfile({ self = false }) {
   const isOwner = t.user_id === profile.id
   const isStaff = roles.some((r) => STAFF.includes(r))
   const canVerify = roles.some((r) => VERIFIERS.includes(r)) && !isOwner
+  const canDecideMove = roles.some((r) => ['TC_CM', 'ZONE_COMMANDER'].includes(r)) && !isOwner
   const canEdit = (isOwner && ['draft', 'returned'].includes(t.status)) || isStaff
   const missing = trainerMissing(form, quals.filter((x) => x.id), docs)
   const dis = !canEdit
@@ -493,14 +494,14 @@ export default function TrainerProfile({ self = false }) {
         )}
       </div>
 
-      {(isOwner || canVerify || transfers.length > 0) && (
+      {(isOwner || canDecideMove || transfers.length > 0) && (
         <div className="card">
           <h2>Change of training centre</h2>
           {pendingMove ? (
             <>
               <p>Request to move from <strong>{pendingMove.from_tc?.name}</strong> to <strong>{pendingMove.to_tc?.name}</strong> ({formatDate(pendingMove.requested_at)}){pendingMove.reason ? `: ${pendingMove.reason}` : ''}. Waiting for the Centre Manager of {pendingMove.from_tc?.name}.</p>
               {isOwner && <button type="button" className="secondary" onClick={() => decideMove(pendingMove, 'cancelled')}>Cancel request</button>}
-              {canVerify && !isOwner && (
+              {canDecideMove && !isOwner && (
                 <>
                   {openBatches.length > 0 && <p className="error-text">He is on running or coming batches ({openBatches.map((b) => b.code).join(', ')}). Put another trainer on each of them (open the batch and use Change trainer) before approving.</p>}
                   <label>Reason (needed only when rejecting)<textarea rows={2} value={mv.note} onChange={(e) => setMv({ ...mv, note: e.target.value })} /></label>

@@ -25,7 +25,7 @@ export default function AttendancePage() {
   const [busy, setBusy] = useState(false)
   const [tick, setTick] = useState(0)
   const isTrainer = Boolean(batch?.trainers?.user_id && batch.trainers.user_id === profile?.id)
-  const isCM = roles.some((r) => ['TC_CM', 'ZONE_COMMANDER'].includes(r))
+  const isCM = roles.includes('TC_CM')
 
   useEffect(() => {
     if (!db) return undefined

@@ -8,7 +8,7 @@ import { db } from '../../lib/supabase'
 export default function BatchList() {
   const { roles } = useAuth()
   const navigate = useNavigate()
-  const canCreate = ['TC_CM', 'TC_ADMIN_MIS', 'ZONE_COMMANDER'].some((r) => roles.includes(r))
+  const canCreate = ['TC_ADMIN_MIS'].some((r) => roles.includes(r))
   const [rows, setRows] = useState([])
   const [bills, setBills] = useState([])
   const [error, setError] = useState(null)

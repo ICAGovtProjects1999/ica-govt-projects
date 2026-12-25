@@ -25,7 +25,7 @@ export default function PaymentsPage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const [today] = useState(() => new Date().toISOString().slice(0, 10))
-  const raiser = roles.some((r) => ['TC_CM', 'ZONE_COMMANDER'].includes(r))
+  const raiser = roles.includes('TC_CM')
 
   const load = useCallback(async () => {
     const [r, d, b, c] = await Promise.all([

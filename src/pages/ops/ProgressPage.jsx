@@ -47,7 +47,7 @@ export default function ProgressPage({ mode }) {
 
   if (!db) return <p className="notice">Connect Supabase to use this page.</p>
   if (!batch) return <p className="muted">Loading...</p>
-  const canEdit = (batch.trainers?.user_id && batch.trainers.user_id === profile?.id) || roles.some((r) => ['TC_CM', 'TC_ADMIN_MIS', 'ZONE_COMMANDER'].includes(r))
+  const canEdit = (batch.trainers?.user_id && batch.trainers.user_id === profile?.id) || roles.some((r) => ['TC_ADMIN_MIS'].includes(r))
   const started = batch.batch_stage === 'live' && batch.end_date < today
   const n = (f) => Object.values(prog).filter((r) => r[f]).length
 

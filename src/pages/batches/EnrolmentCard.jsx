@@ -5,8 +5,9 @@ import { missingDocs } from '../../lib/candidates'
 import { formatDate } from '../../lib/format'
 import { db } from '../../lib/supabase'
 
-const MANAGE = ['TC_CM', 'TC_ADMIN_MIS', 'ZONE_COMMANDER']
-const APPROVE = ['TC_CM', 'ZONE_COMMANDER']
+const MANAGE = ['TC_ADMIN_MIS']
+const APPROVE = ['TC_CM']
+const REOPEN = ['TC_CM', 'TC_ADMIN_MIS']
 const STAGE = { enrolment: { label: 'Enrolment open', cls: 'draft' }, submitted: { label: 'Submitted - waiting for approval', cls: 'requested' }, live: { label: 'Approved - live', cls: 'verified' } }
 
 // Candidates of a batch: tick them in one by one, submit the batch, approve it. Edits stop when the batch starts.
@@ -22,6 +23,7 @@ export default function EnrolmentCard({ batch, onChanged }) {
   const [today] = useState(() => new Date().toISOString().slice(0, 10))
   const canManage = roles.some((r) => MANAGE.includes(r))
   const canApprove = roles.some((r) => APPROVE.includes(r))
+  const canReopen = roles.some((r) => REOPEN.includes(r))
   const stage = batch.batch_stage ?? 'enrolment'
   const started = stage === 'live' && batch.start_date <= today
   const stay = batch.projects?.stay_type
@@ -121,7 +123,7 @@ export default function EnrolmentCard({ batch, onChanged }) {
           </div>
         </div>
       ) : <p className="muted">Waiting for the Centre Manager to approve the batch.</p>)}
-      {stage !== 'enrolment' && !started && canManage && <p><button type="button" className="secondary" disabled={busy} onClick={() => rpc('reopen_batch', { p_batch: batch.id })}>Reopen for editing</button></p>}
+      {stage !== 'enrolment' && !started && canReopen && <p><button type="button" className="secondary" disabled={busy} onClick={() => rpc('reopen_batch', { p_batch: batch.id })}>Reopen for editing</button></p>}
     </div>
   )
 }

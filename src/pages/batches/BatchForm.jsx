@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useAuth } from '../../auth/context'
 import { db } from '../../lib/supabase'
 import DateInput from '../../components/DateInput'
 
 export default function BatchForm() {
   const navigate = useNavigate()
+  const { roles: myRoles } = useAuth()
   const [projects, setProjects] = useState([])
   const [tps, setTps] = useState([])
   const [tcRoles, setTcRoles] = useState([])
@@ -34,6 +36,7 @@ export default function BatchForm() {
   }, [])
 
   if (!db) return <p className="notice">Connect Supabase to create batches.</p>
+  if (!myRoles.includes('TC_ADMIN_MIS')) return <p className="notice">Batches are created by TC Admin / MIS of the centre.</p>
   const project = projects.find((p) => p.id === form.project_id)
   const mappedTcs = new Set(tps.filter((t) => t.project_id === form.project_id).map((t) => t.tc_id))
   const projectCentres = centres.filter((c) => mappedTcs.has(c.id))

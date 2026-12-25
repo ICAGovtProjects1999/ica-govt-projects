@@ -8,8 +8,8 @@ import { AGR_STATUS, PAY_STATUS, num, openFinanceFile, uploadFinanceFile } from 
 import { formatDate, formatMoney } from '../../lib/format'
 import { db } from '../../lib/supabase'
 
-const MANAGE = ['TC_CM', 'TC_ADMIN_MIS', 'ZONE_COMMANDER']
-const RAISE = ['TC_CM', 'ZONE_COMMANDER']
+const MANAGE = ['TC_CM']
+const RAISE = ['TC_CM']
 
 // Retainership agreement(s) of the trainer(s) of a PM Vishwakarma batch, and the request for the trainer's payment.
 export default function RetainerCard({ batch }) {

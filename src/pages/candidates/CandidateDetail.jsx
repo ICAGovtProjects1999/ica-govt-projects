@@ -7,7 +7,7 @@ import { formatDate } from '../../lib/format'
 import { STATES, districtsOf } from '../../lib/india'
 import { db } from '../../lib/supabase'
 
-const MANAGE = ['TC_CM', 'TC_ADMIN_MIS', 'ZONE_COMMANDER']
+const MANAGE = ['TC_ADMIN_MIS']
 const MAX_MB = 10
 const safeName = (n) => n.replace(/[^\w.\- ]+/g, '_')
 

@@ -18,7 +18,7 @@ const DATES = [
 export default function BatchDetail() {
   const { id } = useParams()
   const { roles } = useAuth()
-  const canEdit = ['TC_CM', 'TC_ADMIN_MIS', 'ZONE_COMMANDER'].some((r) => roles.includes(r))
+  const canEdit = ['TC_ADMIN_MIS'].some((r) => roles.includes(r))
   const [batch, setBatch] = useState(null)
   const [invoices, setInvoices] = useState([])
   const [form, setForm] = useState({})

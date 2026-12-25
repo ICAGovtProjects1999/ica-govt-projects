@@ -8,7 +8,7 @@ import { PAY_KIND, PAY_STATUS, RENT_STATUS, monthsOf, num, openFinanceFile, rent
 import { formatDate, formatMoney } from '../../lib/format'
 import { db } from '../../lib/supabase'
 
-const RAISE = ['TC_CM', 'TC_ADMIN_MIS', 'ZONE_COMMANDER']
+const RAISE = ['TC_CM']
 const BLANK = {
   landlord_name: '', landlord_address: '', landlord_pan: '', landlord_mobile: '', landlord_bank_holder: '', landlord_bank_name: '', landlord_account_no: '', landlord_ifsc: '',
   tenant_name: 'ICA Edu Skills Pvt. Ltd.', tenant_address: '', premises_address: '', area_sqft: '', purpose: 'Skill training centre',
