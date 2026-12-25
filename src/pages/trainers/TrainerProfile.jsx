@@ -5,7 +5,7 @@ import DateInput from '../../components/DateInput'
 import { formatDate } from '../../lib/format'
 import { STATES, districtsOf } from '../../lib/india'
 import { db } from '../../lib/supabase'
-import { BLANK_QUAL, DOC_LABEL, MANDATORY_DOCS, QUAL_LEVELS, STATUS_LABEL, cleanTrainer, friendlyTrainerError, trainerMissing, validateTrainer } from '../../lib/trainers'
+import { BLANK_EXP, BLANK_QUAL, DOC_LABEL, EXP_DOC_KINDS, MANDATORY_DOCS, QUAL_LEVELS, STATUS_LABEL, cleanTrainer, friendlyTrainerError, trainerMissing, validateExperience, validateTrainer } from '../../lib/trainers'
 
 const MAX_MB = 10
 const STAFF = ['TC_CM', 'TC_ADMIN_MIS', 'ZONE_COMMANDER']
@@ -29,6 +29,11 @@ export default function TrainerProfile({ self = false }) {
   const [note, setNote] = useState('')
   const [extra, setExtra] = useState({ type: 'qualification', name: '', file: null })
   const [tick, setTick] = useState(0)
+  const [tab, setTab] = useState('profile')
+  const [exps, setExps] = useState([])
+  const [expForm, setExpForm] = useState({ ...BLANK_EXP })
+  const [expEdit, setExpEdit] = useState(null)
+  const [expKind, setExpKind] = useState({})
   const [today] = useState(() => new Date().toISOString().slice(0, 10))
   const [banks, setBanks] = useState([])
   const [otherDistrict, setOtherDistrict] = useState({ addr: false, perm: false })
@@ -40,6 +45,11 @@ export default function TrainerProfile({ self = false }) {
   const refreshDocs = useCallback(async (trainerId) => {
     const { data } = await db.from('trainer_documents').select('*').eq('trainer_id', trainerId).order('uploaded_at')
     setDocs(data ?? [])
+  }, [])
+
+  const refreshExps = useCallback(async (trainerId) => {
+    const { data } = await db.from('trainer_experience').select('*').eq('trainer_id', trainerId).order('from_date', { ascending: false })
+    setExps(data ?? [])
   }, [])
 
   useEffect(() => {
@@ -54,11 +64,13 @@ export default function TrainerProfile({ self = false }) {
       if (cancelled) return
       if (err) { setError(err.message); setLoading(false); return }
       if (!data) { setT(null); setLoading(false); return }
-      const [qr, dr] = await Promise.all([
+      const [qr, dr, er] = await Promise.all([
         db.from('trainer_qualifications').select('*').eq('trainer_id', data.id),
         db.from('trainer_documents').select('*').eq('trainer_id', data.id).order('uploaded_at'),
+        db.from('trainer_experience').select('*').eq('trainer_id', data.id).order('from_date', { ascending: false }),
       ])
       if (cancelled) return
+      setExps(er.data ?? [])
       const list = qr.data ?? []
       const rank = (l) => Object.keys(QUAL_LEVELS).indexOf(l)
       const ordered = [...list].sort((a, b) => rank(a.level) - rank(b.level))
@@ -156,7 +168,35 @@ export default function TrainerProfile({ self = false }) {
     return true
   }
 
-  async function uploadDoc(type, file, name = null) {
+  async function saveExp(e) {
+    e.preventDefault()
+    setError(null); setMsg(null)
+    const problem = validateExperience(expForm)
+    if (problem) { setError(problem); return }
+    const row = { organization: expForm.organization.trim(), designation: expForm.designation.trim(), from_date: expForm.from_date, to_date: expForm.to_date || null, details: expForm.details.trim() || null }
+    setBusy(true)
+    const res = expEdit ? await db.from('trainer_experience').update(row).eq('id', expEdit) : await db.from('trainer_experience').insert({ ...row, trainer_id: t.id })
+    setBusy(false)
+    if (res.error) { setError(res.error.message); return }
+    setExpForm({ ...BLANK_EXP }); setExpEdit(null); setMsg(expEdit ? 'Experience updated' : 'Experience added. Attach its documents below.')
+    refreshExps(t.id)
+  }
+  async function removeExp(x) {
+    if (!window.confirm('Remove this experience and its documents?')) return
+    setError(null)
+    const paths = docs.filter((d) => d.experience_id === x.id).map((d) => d.storage_path)
+    const { error: err } = await db.from('trainer_experience').delete().eq('id', x.id)
+    if (err) { setError(err.message); return }
+    if (paths.length) await db.storage.from('trainer-docs').remove(paths)
+    if (expEdit === x.id) { setExpEdit(null); setExpForm({ ...BLANK_EXP }) }
+    refreshExps(t.id); refreshDocs(t.id)
+  }
+  function editExp(x) {
+    setExpEdit(x.id); setError(null); setMsg(null)
+    setExpForm({ organization: x.organization, designation: x.designation, from_date: x.from_date, to_date: x.to_date ?? '', details: x.details ?? '' })
+  }
+
+  async function uploadDoc(type, file, name = null, experienceId = null) {
     if (!file) return
     setError(null); setMsg(null)
     if (file.size > MAX_MB * 1024 * 1024) { setError(`File is larger than ${MAX_MB} MB`); return }
@@ -164,10 +204,10 @@ export default function TrainerProfile({ self = false }) {
     const path = `${t.id}/${type}-${Date.now()}-${safeName(file.name)}`
     const up = await db.storage.from('trainer-docs').upload(path, file, { upsert: false })
     if (up.error) { setBusy(false); setError(up.error.message); return }
-    const existing = ['qualification', 'other'].includes(type) ? null : docs.find((x) => x.doc_type === type)
+    const existing = ['qualification', 'other', 'experience'].includes(type) ? null : docs.find((x) => x.doc_type === type)
     const res = existing
       ? await db.from('trainer_documents').update({ file_name: file.name, storage_path: path, uploaded_at: new Date().toISOString() }).eq('id', existing.id)
-      : await db.from('trainer_documents').insert({ trainer_id: t.id, doc_type: type, doc_name: name, file_name: file.name, storage_path: path })
+      : await db.from('trainer_documents').insert({ trainer_id: t.id, doc_type: type, doc_name: name, experience_id: experienceId, file_name: file.name, storage_path: path })
     if (res.error) { await db.storage.from('trainer-docs').remove([path]); setBusy(false); setError(res.error.message); return }
     if (existing) await db.storage.from('trainer-docs').remove([existing.storage_path])
     setBusy(false); refreshDocs(t.id)
@@ -256,6 +296,65 @@ export default function TrainerProfile({ self = false }) {
       {isOwner && t.status === 'verified' && <p className="notice">Your profile is verified. To change any detail, ask your Centre Manager.</p>}
       {isOwner && t.status === 'submitted' && <p className="notice">Your profile has been sent to the Centre Manager for verification. You can use the system once it is verified.</p>}
 
+      <div className="tabs">
+        <button type="button" className={`tab ${tab === 'profile' ? 'active' : ''}`} onClick={() => setTab('profile')}>Profile and documents</button>
+        <button type="button" className={`tab ${tab === 'experience' ? 'active' : ''}`} onClick={() => setTab('experience')}>Experience ({exps.length})</button>
+      </div>
+
+      {tab === 'experience' && (
+        <div className="card">
+          <h2>Work experience</h2>
+          <p className="muted">Add each job the trainer has done, then attach the supporting documents (experience letter, relieving letter, salary slip and so on) to it. Photos or PDF, up to {MAX_MB} MB each. A fresher can leave this empty.</p>
+          {exps.length === 0 && <p className="muted">No experience added.</p>}
+          {exps.map((x) => {
+            const xd = docs.filter((d) => d.experience_id === x.id)
+            return (
+              <div key={x.id} className="card" style={{ background: '#fafafa' }}>
+                <div className="row-between">
+                  <strong>{x.designation}, {x.organization}</strong>
+                  {canEdit && <span><button type="button" className="link" onClick={() => editExp(x)}>Edit</button> <button type="button" className="link" onClick={() => removeExp(x)}>Remove</button></span>}
+                </div>
+                <p className="muted" style={{ margin: '4px 0' }}>{formatDate(x.from_date)} to {x.to_date ? formatDate(x.to_date) : 'present'}</p>
+                {x.details && <p style={{ margin: '4px 0' }}>{x.details}</p>}
+                {xd.length === 0 ? <p className="error-text">No document attached</p> : (
+                  <table>
+                    <thead><tr><th>Document</th><th>File</th><th>Uploaded on</th><th /></tr></thead>
+                    <tbody>{xd.map((d) => (
+                      <tr key={d.id}><td>{d.doc_name ?? '-'}</td><td><button type="button" className="link" onClick={() => openDoc(d)}>{d.file_name}</button></td><td>{formatDate(d.uploaded_at)}</td>
+                        <td>{canEdit && <button type="button" className="link" onClick={() => removeDoc(d)}>Remove</button>}</td></tr>
+                    ))}</tbody>
+                  </table>
+                )}
+                {canEdit && (
+                  <div className="toolbar">
+                    <select value={expKind[x.id] ?? EXP_DOC_KINDS[0]} onChange={(e) => setExpKind({ ...expKind, [x.id]: e.target.value })}>{EXP_DOC_KINDS.map((k) => <option key={k}>{k}</option>)}</select>
+                    <input type="file" accept="image/*,.pdf" disabled={busy} onChange={(e) => { uploadDoc('experience', e.target.files[0], expKind[x.id] ?? EXP_DOC_KINDS[0], x.id); e.target.value = '' }} />
+                  </div>
+                )}
+              </div>
+            )
+          })}
+          {canEdit && (
+            <form onSubmit={saveExp}>
+              <h3>{expEdit ? 'Edit experience' : 'Add experience'}</h3>
+              <div className="grid2">
+                <label>Organisation<span className="req" /><input value={expForm.organization} onChange={(e) => setExpForm({ ...expForm, organization: e.target.value })} /></label>
+                <label>Designation<span className="req" /><input value={expForm.designation} onChange={(e) => setExpForm({ ...expForm, designation: e.target.value })} /></label>
+                <label>Date of joining<span className="req" /><DateInput value={expForm.from_date} onChange={(e) => setExpForm({ ...expForm, from_date: e.target.value })} /></label>
+                <label>Last working day (empty if still working)<DateInput value={expForm.to_date} onChange={(e) => setExpForm({ ...expForm, to_date: e.target.value })} /></label>
+              </div>
+              <label>Work done / trades taught<textarea rows={2} value={expForm.details} onChange={(e) => setExpForm({ ...expForm, details: e.target.value })} /></label>
+              <div className="actions">
+                <button type="submit" disabled={busy}>{expEdit ? 'Save changes' : 'Add experience'}</button>
+                {expEdit && <button type="button" className="secondary" onClick={() => { setExpEdit(null); setExpForm({ ...BLANK_EXP }) }}>Cancel edit</button>}
+              </div>
+            </form>
+          )}
+        </div>
+      )}
+
+      {tab === 'profile' && (
+      <>
       <div className="card">
         <h2>Personal details</h2>
         <div className="grid2">
@@ -464,6 +563,8 @@ export default function TrainerProfile({ self = false }) {
             <button type="button" className="danger" disabled={!note} title={note ? '' : 'Give a reason first'} onClick={() => move('returned', { return_note: note })}>Return to trainer</button>
           </div>
         </div>
+      )}
+      </>
       )}
     </div>
   )

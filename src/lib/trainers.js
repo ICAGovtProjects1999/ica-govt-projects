@@ -10,9 +10,12 @@ export const MANDATORY_DOCS = [
   { type: 'qual_10', label: '10th marksheet / certificate', note: '' },
   { type: 'qual_12', label: '12th marksheet / certificate', note: '' },
 ]
-export const DOC_LABEL = Object.fromEntries([...MANDATORY_DOCS.map((d) => [d.type, d.label]), ['qualification', 'Other qualification document'], ['other', 'Other document']])
+export const DOC_LABEL = Object.fromEntries([...MANDATORY_DOCS.map((d) => [d.type, d.label]), ['qualification', 'Other qualification document'], ['other', 'Other document'], ['experience', 'Experience document']])
 
 export const QUAL_LEVELS = { '10th': '10th', '12th': '12th', iti: 'ITI', diploma: 'Diploma', graduation: 'Graduation', post_graduation: 'Post graduation', other: 'Other' }
+
+export const EXP_DOC_KINDS = ['Experience letter', 'Relieving letter', 'Appointment letter', 'Salary slip', 'Other']
+export const BLANK_EXP = { organization: '', designation: '', from_date: '', to_date: '', details: '' }
 
 export const BLANK_QUAL = { level: 'graduation', course_name: '', board_university: '', passing_year: '', percentage: '' }
 
@@ -73,4 +76,13 @@ export function friendlyTrainerError(message) {
   if (/trainers_aadhaar_no_key/.test(message)) return 'This Aadhaar number is already registered for another trainer'
   if (/trainers_tr_id_key/.test(message)) return 'This TR ID is already registered for another trainer'
   return message
+}
+
+// Checks one work-experience entry before saving; returns the first problem or null.
+export function validateExperience(e) {
+  if (!filled(e.organization)) return 'Enter the organisation'
+  if (!filled(e.designation)) return 'Enter the designation'
+  if (!e.from_date) return 'Enter the date of joining'
+  if (e.to_date && e.to_date < e.from_date) return 'Last working day cannot be before the date of joining'
+  return null
 }
