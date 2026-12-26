@@ -86,7 +86,7 @@ export default function TenderForm() {
   const field = (key, label, props = {}) => (
     <label>
       <span className={REQUIRED.includes(key) ? 'req' : undefined}>{label}</span>
-      props.type === 'date' ? <DateInput value={form[key]} onChange={set(key)} required={REQUIRED.includes(key)} /> : <input value={form[key]} onChange={set(key)} required={REQUIRED.includes(key)} {...props} />
+      {props.type === 'date' ? <DateInput value={form[key]} onChange={set(key)} required={REQUIRED.includes(key)} /> : <input value={form[key]} onChange={set(key)} required={REQUIRED.includes(key)} {...props} />}
     </label>
   )
 

@@ -290,7 +290,7 @@ export default function ProjectForm() {
   const field = (key, label, props = {}, required = false) => (
     <label>
       <span className={required ? 'req' : undefined}>{label}</span>
-      props.type === 'date' ? <DateInput value={form[key]} onChange={set(key)} required={required} /> : <input value={form[key]} onChange={set(key)} required={required} {...props} />
+      {props.type === 'date' ? <DateInput value={form[key]} onChange={set(key)} required={required} /> : <input value={form[key]} onChange={set(key)} required={required} {...props} />}
     </label>
   )
   const afterApproval = id && status !== 'draft'
