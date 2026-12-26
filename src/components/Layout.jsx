@@ -8,13 +8,21 @@ export default function Layout() {
   const { modules, profile, roles, signOut, openPasswordChange } = useAuth()
   const location = useLocation()
   const [unread, setUnread] = useState(0)
+  const [flags, setFlags] = useState(0)
+
+  // Raise the flags that are due (the server runs it at most once an hour for everybody)
+  useEffect(() => {
+    if (db) db.rpc('run_flag_scan').then(() => window.dispatchEvent(new Event('notifications-changed')))
+  }, [])
 
   // Count of unread notifications: refreshed on every page change, when the list changes, and every 20 seconds.
   useEffect(() => {
     if (!db) return undefined
     let cancelled = false
-    const refresh = () => db.from('notifications').select('id').is('read_at', null).then(({ data }) => {
-      if (!cancelled) setUnread((data ?? []).length)
+    const refresh = () => db.from('notifications').select('id, kind').is('read_at', null).then(({ data }) => {
+      if (cancelled) return
+      setUnread((data ?? []).length)
+      setFlags((data ?? []).filter((n) => n.kind === 'flag').length)
     })
     refresh()
     const timer = setInterval(refresh, 20000)
@@ -45,7 +53,7 @@ export default function Layout() {
             <span className="roles">{roles.map((r) => ROLES[r]?.name ?? r).join(' · ')}</span>
           </div>
           <div>
-            <Link to="/notifications"><button type="button" className="bell">Notifications{unread > 0 && <span className="count">{unread}</span>}</button></Link>
+            <Link to="/notifications"><button type="button" className={flags > 0 ? 'bell flagged' : 'bell'}>Notifications{unread > 0 && <span className="count">{unread}</span>}{flags > 0 && <span className="count flagcount">{flags} flag{flags > 1 ? 's' : ''}</span>}</button></Link>
             <button type="button" className="secondary" onClick={openPasswordChange}>Change password</button>
             <button type="button" onClick={signOut}>Sign out</button>
           </div>
